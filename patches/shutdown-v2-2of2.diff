@@ -1,0 +1,39 @@
+diff --git a/drivers/mmc/core/bus.c b/drivers/mmc/core/bus.c
+index cc2bea658..e4fa8e693 100644
+--- a/drivers/mmc/core/bus.c
++++ b/drivers/mmc/core/bus.c
+@@ -147,6 +147,10 @@ static void mmc_bus_shutdown(struct device *dev)
+ 	struct mmc_host *host = card->host;
+ 	int ret;
+ 
++	/* mmc_remove_card() got here first, the host may drop the card anytime */
++	if (!mmc_card_present(card))
++		return;
++
+ 	if (dev->driver && drv->shutdown)
+ 		drv->shutdown(card);
+ 
+@@ -417,6 +421,11 @@ void mmc_remove_card(struct mmc_card *card)
+ 			pr_info("%s: card %04x removed\n",
+ 				mmc_hostname(card->host), card->rca);
+ 		}
++
++		/* Keep mmc_bus_shutdown() away from a card that is going away */
++		device_lock(&card->dev);
++		mmc_card_clr_present(card);
++		device_unlock(&card->dev);
+ 		device_del(&card->dev);
+ 	}
+ 	of_node_put(card->dev.of_node);
+diff --git a/drivers/mmc/core/card.h b/drivers/mmc/core/card.h
+index dc99242a0..5b3ac390a 100644
+--- a/drivers/mmc/core/card.h
++++ b/drivers/mmc/core/card.h
+@@ -34,6 +34,7 @@
+ #define mmc_card_ult_capacity(c) ((c)->state & MMC_CARD_SDUC)
+ 
+ #define mmc_card_set_present(c)	((c)->state |= MMC_STATE_PRESENT)
++#define mmc_card_clr_present(c)	((c)->state &= ~MMC_STATE_PRESENT)
+ #define mmc_card_set_readonly(c) ((c)->state |= MMC_STATE_READONLY)
+ #define mmc_card_set_blockaddr(c) ((c)->state |= MMC_STATE_BLOCKADDR)
+ #define mmc_card_set_ext_capacity(c) ((c)->state |= MMC_CARD_SDXC)

@@ -1,0 +1,49 @@
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+index 383536a25..1acc248d4 100644
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -3303,6 +3303,7 @@ static int mmc_blk_probe(struct mmc_card *card)
+ 	return ret;
+ }
+ 
++static int lab_w2; module_param(lab_w2, int, 0644);
+ static void mmc_blk_remove(struct mmc_card *card)
+ {
+ 	struct mmc_blk_data *md = dev_get_drvdata(&card->dev);
+@@ -3320,6 +3321,7 @@ static void mmc_blk_remove(struct mmc_card *card)
+ 	pm_runtime_put_noidle(&card->dev);
+ 	mmc_blk_remove_req(md);
+ 	destroy_workqueue(card->complete_wq);
++	msleep(lab_w2);
+ }
+ 
+ static int _mmc_blk_suspend(struct mmc_card *card)
+diff --git a/drivers/mmc/core/sd.c b/drivers/mmc/core/sd.c
+index 6f32d77c2..df78c18df 100644
+--- a/drivers/mmc/core/sd.c
++++ b/drivers/mmc/core/sd.c
+@@ -8,6 +8,8 @@
+  */
+ 
+ #include <linux/err.h>
++#include <linux/delay.h>
++#include <linux/moduleparam.h>
+ #include <linux/sizes.h>
+ #include <linux/slab.h>
+ #include <linux/stat.h>
+@@ -1626,6 +1628,7 @@ static int mmc_sd_alive(struct mmc_host *host)
+ /*
+  * Card detection callback from host.
+  */
++static int lab_w1; module_param(lab_w1, int, 0644);
+ static void mmc_sd_detect(struct mmc_host *host)
+ {
+ 	int err;
+@@ -1640,6 +1643,7 @@ static void mmc_sd_detect(struct mmc_host *host)
+ 	mmc_put_card(host->card, NULL);
+ 
+ 	if (err) {
++		msleep(lab_w1);
+ 		mmc_remove_card(host->card);
+ 		host->card = NULL;
+ 

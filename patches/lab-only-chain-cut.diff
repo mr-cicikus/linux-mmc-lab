@@ -1,0 +1,14 @@
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -149,0 +150,11 @@
++
++/* lab only: a notifier that fails, like a watchdog that can't be stopped */
++static int lab_cut(struct notifier_block *nb, unsigned long a, void *d)
++{
++	pr_info("LAB: notifier chain ends here\n");
++	return NOTIFY_BAD;
++}
++static struct notifier_block lab_cut_nb = { .notifier_call = lab_cut };
++static int __init lab_cut_init(void) { return register_reboot_notifier(&lab_cut_nb); }
++late_initcall(lab_cut_init);
++

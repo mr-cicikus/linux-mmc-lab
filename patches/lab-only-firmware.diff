@@ -1,0 +1,17 @@
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -3227,6 +3227,14 @@ static int mmc_blk_probe(struct mmc_card *card)
+ 	if (!(card->csd.cmdclass & CCC_BLOCK_READ))
+ 		return -ENODEV;
+ 
++	{	/* lab only: behave like a Wi-Fi card whose firmware is missing */
++		const struct firmware *fw;
++		int e = request_firmware(&fw, "lab-missing.bin", &card->dev);
++
++		pr_info("LAB: firmware request ended: %d\n", e);
++		if (!e)
++			release_firmware(fw);
++	}
+ 	mmc_fixup_device(card, mmc_blk_fixups);
+ 
+ 	card->complete_wq = alloc_workqueue("mmc_complete",

@@ -1,0 +1,188 @@
+diff --git a/drivers/mmc/core/bus.c b/drivers/mmc/core/bus.c
+index 92ad39c0c..fceea7b07 100644
+--- a/drivers/mmc/core/bus.c
++++ b/drivers/mmc/core/bus.c
+@@ -147,11 +147,14 @@ static void mmc_bus_shutdown(struct device *dev)
+ 	struct mmc_host *host = card->host;
+ 	int ret;
+ 
++	/* mmc_remove_card() got here first, the host may drop the card anytime */
++	if (!mmc_card_present(card))
++		return;
++
+ 	if (dev->driver && drv->shutdown)
+ 		drv->shutdown(card);
+ 
+-	__mmc_stop_host(host);
+-
++	/* Card detection was stopped by mmc_host_reboot_notify() */
+ 	if (host->bus_ops->shutdown) {
+ 		ret = host->bus_ops->shutdown(host);
+ 		if (ret)
+@@ -416,6 +419,11 @@ void mmc_remove_card(struct mmc_card *card)
+ 			pr_info("%s: card %04x removed\n",
+ 				mmc_hostname(card->host), card->rca);
+ 		}
++
++		/* Keep mmc_bus_shutdown() away from a card that is going away */
++		device_lock(&card->dev);
++		mmc_card_clr_present(card);
++		device_unlock(&card->dev);
+ 		device_del(&card->dev);
+ 	}
+ 	of_node_put(card->dev.of_node);
+diff --git a/drivers/mmc/core/card.h b/drivers/mmc/core/card.h
+index dc99242a0..5b3ac390a 100644
+--- a/drivers/mmc/core/card.h
++++ b/drivers/mmc/core/card.h
+@@ -34,6 +34,7 @@
+ #define mmc_card_ult_capacity(c) ((c)->state & MMC_CARD_SDUC)
+ 
+ #define mmc_card_set_present(c)	((c)->state |= MMC_STATE_PRESENT)
++#define mmc_card_clr_present(c)	((c)->state &= ~MMC_STATE_PRESENT)
+ #define mmc_card_set_readonly(c) ((c)->state |= MMC_STATE_READONLY)
+ #define mmc_card_set_blockaddr(c) ((c)->state |= MMC_STATE_BLOCKADDR)
+ #define mmc_card_set_ext_capacity(c) ((c)->state |= MMC_CARD_SDXC)
+diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+index 9b1de79fe..c9fe13350 100644
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -2355,13 +2355,32 @@ void mmc_rescan(struct work_struct *work)
+ 		mmc_schedule_delayed_work(&host->detect, HZ);
+ }
+ 
++/* Serializes starting and stopping card detection, for all hosts */
++static DEFINE_MUTEX(mmc_detect_lock);
++static bool mmc_shutting_down;
++
++/* From now on, mmc_start_host() leaves card detection disabled */
++void mmc_block_host_start(void)
++{
++	mutex_lock(&mmc_detect_lock);
++	mmc_shutting_down = true;
++	mutex_unlock(&mmc_detect_lock);
++}
++
+ void mmc_start_host(struct mmc_host *host)
+ {
+ 	bool power_up = !(host->caps2 &
+ 			 (MMC_CAP2_NO_PRESCAN_POWERUP | MMC_CAP2_SD_UHS2));
+ 
+ 	host->f_init = max(min(freqs[0], host->f_max), host->f_min);
++
++	mutex_lock(&mmc_detect_lock);
++	if (mmc_shutting_down) {
++		mutex_unlock(&mmc_detect_lock);
++		return;
++	}
+ 	host->rescan_disable = 0;
++	mutex_unlock(&mmc_detect_lock);
+ 
+ 	if (power_up) {
+ 		mmc_claim_host(host);
+@@ -2375,15 +2394,20 @@ void mmc_start_host(struct mmc_host *host)
+ 
+ void __mmc_stop_host(struct mmc_host *host)
+ {
+-	if (host->rescan_disable)
+-		return;
+-
+-	if (host->slot.cd_irq >= 0) {
+-		mmc_gpio_set_cd_wake(host, false);
+-		disable_irq(host->slot.cd_irq);
++	mutex_lock(&mmc_detect_lock);
++	if (!host->rescan_disable) {
++		if (host->slot.cd_irq >= 0) {
++			mmc_gpio_set_cd_wake(host, false);
++			disable_irq(host->slot.cd_irq);
++		}
++		host->rescan_disable = 1;
+ 	}
++	mutex_unlock(&mmc_detect_lock);
+ 
+-	host->rescan_disable = 1;
++	/*
++	 * Host drivers may still queue the work, which then does nothing. Hence
++	 * cancel it on every call, as the host may be about to be freed.
++	 */
+ 	cancel_delayed_work_sync(&host->detect);
+ }
+ 
+diff --git a/drivers/mmc/core/core.h b/drivers/mmc/core/core.h
+index d3a2ff00b..b4d5981b4 100644
+--- a/drivers/mmc/core/core.h
++++ b/drivers/mmc/core/core.h
+@@ -83,6 +83,7 @@ static inline void mmc_delay_us(unsigned int us)
+ }
+ 
+ void mmc_rescan(struct work_struct *work);
++void mmc_block_host_start(void);
+ void mmc_start_host(struct mmc_host *host);
+ void __mmc_stop_host(struct mmc_host *host);
+ void mmc_stop_host(struct mmc_host *host);
+diff --git a/drivers/mmc/core/host.c b/drivers/mmc/core/host.c
+index 238850a65..ac164733d 100644
+--- a/drivers/mmc/core/host.c
++++ b/drivers/mmc/core/host.c
+@@ -14,6 +14,7 @@
+ #include <linux/idr.h>
+ #include <linux/of.h>
+ #include <linux/pagemap.h>
++#include <linux/reboot.h>
+ #include <linux/export.h>
+ #include <linux/leds.h>
+ #include <linux/slab.h>
+@@ -83,7 +84,7 @@ static void mmc_host_classdev_release(struct device *dev)
+ 	kfree(host);
+ }
+ 
+-static int mmc_host_classdev_shutdown(struct device *dev)
++static int mmc_host_stop_detect(struct device *dev, void *data)
+ {
+ 	struct mmc_host *host = cls_dev_to_mmc_host(dev);
+ 
+@@ -94,17 +95,42 @@ static int mmc_host_classdev_shutdown(struct device *dev)
+ static const struct class mmc_host_class = {
+ 	.name		= "mmc_host",
+ 	.dev_release	= mmc_host_classdev_release,
+-	.shutdown_pre	= mmc_host_classdev_shutdown,
+ 	.pm		= pm_ptr(&mmc_host_class_dev_pm_ops),
+ };
+ 
++/*
++ * mmc_rescan() may need device locks that device_shutdown() holds, so stop card
++ * detection before device_shutdown() runs.
++ */
++static int mmc_host_reboot_notify(struct notifier_block *nb,
++				  unsigned long action, void *data)
++{
++	mmc_block_host_start();
++	class_for_each_device(&mmc_host_class, NULL, NULL, mmc_host_stop_detect);
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block mmc_host_reboot_nb = {
++	.notifier_call = mmc_host_reboot_notify,
++};
++
+ int mmc_register_host_class(void)
+ {
+-	return class_register(&mmc_host_class);
++	int err;
++
++	err = class_register(&mmc_host_class);
++	if (err)
++		return err;
++
++	err = register_reboot_notifier(&mmc_host_reboot_nb);
++	if (err)
++		class_unregister(&mmc_host_class);
++	return err;
+ }
+ 
+ void mmc_unregister_host_class(void)
+ {
++	unregister_reboot_notifier(&mmc_host_reboot_nb);
+ 	class_unregister(&mmc_host_class);
+ }
+ 

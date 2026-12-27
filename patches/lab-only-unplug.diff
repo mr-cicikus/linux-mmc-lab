@@ -1,0 +1,85 @@
+diff --git a/drivers/base/core.c b/drivers/base/core.c
+index cbe05197d..9dc0c8acb 100644
+--- a/drivers/base/core.c
++++ b/drivers/base/core.c
+@@ -12,6 +12,8 @@
+ #include <linux/blkdev.h>
+ #include <linux/cleanup.h>
+ #include <linux/cpufreq.h>
++#include <linux/delay.h>
++#include <linux/moduleparam.h>
+ #include <linux/device.h>
+ #include <linux/dma-map-ops.h> /* for dma_default_coherent */
+ #include <linux/err.h>
+@@ -3918,6 +3920,7 @@ EXPORT_SYMBOL_GPL(kill_device);
+  * NOTE: this should be called manually _iff_ device_add() was
+  * also called manually.
+  */
++static int lab_x1; core_param(lab_x1, lab_x1, int, 0644);
+ void device_del(struct device *dev)
+ {
+ 	struct subsys_private *sp;
+@@ -3981,6 +3984,8 @@ void device_del(struct device *dev)
+ 	 */
+ 	devres_release_all(dev);
+ 
++	if (lab_x1 && dev->bus && !strcmp(dev->bus->name, "mmc"))
++		msleep(lab_x1);
+ 	bus_notify(dev, BUS_NOTIFY_REMOVED_DEVICE);
+ 	kobject_uevent(&dev->kobj, KOBJ_REMOVE);
+ 	glue_dir = get_glue_dir(dev);
+diff --git a/drivers/mmc/core/bus.c b/drivers/mmc/core/bus.c
+index 92ad39c0c..28bc23d8e 100644
+--- a/drivers/mmc/core/bus.c
++++ b/drivers/mmc/core/bus.c
+@@ -9,6 +9,8 @@
+  */
+ 
+ #include <linux/export.h>
++#include <linux/delay.h>
++#include <linux/moduleparam.h>
+ #include <linux/device.h>
+ #include <linux/err.h>
+ #include <linux/slab.h>
+@@ -140,6 +142,7 @@ static void mmc_bus_remove(struct device *dev)
+ 	drv->remove(card);
+ }
+ 
++static int lab_x2; core_param(lab_x2, lab_x2, int, 0644);
+ static void mmc_bus_shutdown(struct device *dev)
+ {
+ 	struct mmc_driver *drv = to_mmc_driver(dev->driver);
+@@ -149,6 +152,7 @@ static void mmc_bus_shutdown(struct device *dev)
+ 
+ 	if (dev->driver && drv->shutdown)
+ 		drv->shutdown(card);
++	msleep(lab_x2);
+ 
+ 	__mmc_stop_host(host);
+ 
+diff --git a/kernel/reboot.c b/kernel/reboot.c
+index 9a84401ad..55e4529d1 100644
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -7,6 +7,8 @@
+ 
+ #define pr_fmt(fmt)	"reboot: " fmt
+ 
++#include <linux/delay.h>
++#include <linux/moduleparam.h>
+ #include <linux/atomic.h>
+ #include <linux/console.h>
+ #include <linux/ctype.h>
+@@ -309,10 +311,12 @@ void kernel_restart(char *cmd)
+ }
+ EXPORT_SYMBOL_GPL(kernel_restart);
+ 
++static int lab_late; core_param(lab_late, lab_late, int, 0644);
+ static void kernel_shutdown_prepare(enum system_states state)
+ {
+ 	blocking_notifier_call_chain(&reboot_notifier_list,
+ 		(state == SYSTEM_HALT) ? SYS_HALT : SYS_POWER_OFF, NULL);
++	msleep(lab_late);
+ 	system_state = state;
+ 	usermodehelper_disable();
+ 	device_shutdown();

@@ -1,0 +1,51 @@
+diff --git a/drivers/mmc/core/bus.c b/drivers/mmc/core/bus.c
+index 1cf64e0952fbe..6ff6fcb4c6f27 100644
+--- a/drivers/mmc/core/bus.c
++++ b/drivers/mmc/core/bus.c
+@@ -149,7 +149,7 @@ static void mmc_bus_shutdown(struct device *dev)
+ 	if (dev->driver && drv->shutdown)
+ 		drv->shutdown(card);
+ 
+-	__mmc_stop_host(host);
++	__mmc_stop_host_no_sync(host);
+ 
+ 	if (host->bus_ops->shutdown) {
+ 		ret = host->bus_ops->shutdown(host);
+diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+index a0e2dce704343..2d75ad26f84a9 100644
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -2336,6 +2336,20 @@ void __mmc_stop_host(struct mmc_host *host)
+ 	cancel_delayed_work_sync(&host->detect);
+ }
+ 
++void __mmc_stop_host_no_sync(struct mmc_host *host)
++{
++	if (host->rescan_disable)
++		return;
++
++	if (host->slot.cd_irq >= 0) {
++		mmc_gpio_set_cd_wake(host, false);
++		disable_irq(host->slot.cd_irq);
++	}
++
++	host->rescan_disable = 1;
++	/* Skip cancel_delayed_work_sync to avoid potential blocking */
++}
++
+ void mmc_stop_host(struct mmc_host *host)
+ {
+ 	__mmc_stop_host(host);
+diff --git a/drivers/mmc/core/core.h b/drivers/mmc/core/core.h
+index 622085cd766f9..eb59a61717357 100644
+--- a/drivers/mmc/core/core.h
++++ b/drivers/mmc/core/core.h
+@@ -71,6 +71,7 @@ static inline void mmc_delay(unsigned int ms)
+ void mmc_rescan(struct work_struct *work);
+ void mmc_start_host(struct mmc_host *host);
+ void __mmc_stop_host(struct mmc_host *host);
++void __mmc_stop_host_no_sync(struct mmc_host *host);
+ void mmc_stop_host(struct mmc_host *host);
+ 
+ void _mmc_detect_change(struct mmc_host *host, unsigned long delay,
+
