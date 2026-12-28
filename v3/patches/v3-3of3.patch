@@ -1,4 +1,4 @@
-From 7db2379c4d0ca86069e8eadf7c057f334e94a453 Mon Sep 17 00:00:00 2001
+From 338477eea570ea772fca4124a236da459306642f Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Paris=20S=C3=B6zbilir?= <paris.oss@icloud.com>
 Date: Mon, 28 Dec 2026 12:05:55 +0300
 Subject: [PATCH] mmc: core: Don't shut down a card that is being removed
@@ -23,8 +23,8 @@ With shutdown paused at one statement after another while the host driver
 was unbound, 2 of 65 shutdowns oopsed before (sdhci-pci only). With this
 series, none of 76 with sdhci-pci and 78 with mmc_spi did.
 
-Claude Code (Claude Opus 5.6) was used to analyse the problem and to
-write the patch, the tests and this changelog.
+Claude (Opus 5.6) was used to analyse the problem and to write the patch,
+the tests and this changelog.
 
 Fixes: 6b086bde7124 ("mmc: core: Extend shutdown sequence to handle bus operations")
 Reported-by: Bart Van Assche <bvanassche@acm.org>

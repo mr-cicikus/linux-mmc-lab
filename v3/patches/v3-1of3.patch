@@ -1,4 +1,4 @@
-From 3ea9f72aa550fdd1a7350d0596be0c2b6e0ca922 Mon Sep 17 00:00:00 2001
+From 92f18d9b92587e00fa826d80e5735a4533ffe99f Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Paris=20S=C3=B6zbilir?= <paris.oss@icloud.com>
 Date: Mon, 28 Dec 2026 11:46:23 +0300
 Subject: [PATCH] mmc: core: Fix deadlock between undervoltage handling and
@@ -40,9 +40,8 @@ series. Without forced pauses, 20 of 180 hung before and 0 of 180 with
 this series. The undervoltage work started in 20 of them before, and hung
 every time. With this series it started in 52 and always finished.
 
-The problem was found in a review by GPT Astra. Claude Code (Claude Opus
-5.6) was used to reproduce it and to write the patch, the tests and this
-changelog.
+The problem was found in a review by GPT Astra 6.3. Claude (Opus 5.6) was
+used to reproduce it and to write the patch, the tests and this changelog.
 
 Fixes: 3202d6ed9368 ("mmc: core: Add infrastructure for undervoltage handling")
 Cc: stable@vger.kernel.org
