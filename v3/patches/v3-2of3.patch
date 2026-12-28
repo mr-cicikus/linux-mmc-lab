@@ -1,4 +1,4 @@
-From c4b5876c6c4823b6300db9b71b5c9a68c33e8b5c Mon Sep 17 00:00:00 2001
+From c9e045ec19d5d90ecd55e17f104864da989d695a Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Paris=20S=C3=B6zbilir?= <paris.oss@icloud.com>
 Date: Mon, 28 Dec 2026 12:05:55 +0300
 Subject: [PATCH] mmc: core: Stop card detection before devices are shut down
@@ -45,20 +45,23 @@ one of a watchdog that can't be stopped. The deadlock is then still
 possible, as it is today.
 
 Some host drivers may still queue the detect work from their own card
-detect interrupt. mmc_rescan() then returns without doing anything. The
-lock also protects __mmc_stop_host() against mmc_handle_undervoltage(),
-which can now call it at the same time.
+detect interrupt. Read rescan_disable under the same lock in mmc_rescan(),
+which then returns without touching the card. The lock also protects
+__mmc_stop_host() against mmc_handle_undervoltage(), which can now call it
+at the same time.
 
 Simply not waiting for mmc_rescan() was proposed in [1]. The concern in
 review was that the card could then be powered off while mmc_rescan() is
 still using it. It also leaves the NULL pointer dereference in place: with
 that patch, 29 of 108 shutdowns with mmc_spi still oopsed.
 
-Tested in QEMU only, with mmc_spi and sdhci-pci. The kernel was held at
-one statement after another of the code involved, one VM per statement,
-while the card was removed and the system was powered off. Before, 122 of
-361 such shutdowns hung or oopsed (sdhci-pci only). With this series, 0 of
-834 did (both drivers). SDIO, as in the report in [1], was not tested.
+Tested in QEMU only. Each VM aimed to pause the kernel at another
+statement of the code involved, while the card was removed and the system
+was powered off. Before, 86 of 361 such shutdowns hung and 36 oopsed
+(sdhci-pci only). With this series, none of 411 with sdhci-pci and 423
+with mmc_spi did. Another 360 shutdowns at varying times after the start
+of mmc_rescan(), without such pauses, also completed. SDIO, as in the
+report in [1], was not tested.
 
 Claude Code (Claude Opus 5.6) was used to analyse the problem and to
 write the patch, the tests and this changelog.

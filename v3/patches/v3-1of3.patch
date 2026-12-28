@@ -1,4 +1,4 @@
-From 3bdcb86ae504e85c71fdd2ccbf961e999fd17732 Mon Sep 17 00:00:00 2001
+From 3ea9f72aa550fdd1a7350d0596be0c2b6e0ca922 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Paris=20S=C3=B6zbilir?= <paris.oss@icloud.com>
 Date: Mon, 28 Dec 2026 11:46:23 +0300
 Subject: [PATCH] mmc: core: Fix deadlock between undervoltage handling and
@@ -19,8 +19,9 @@ for the undervoltage work in turn, and both wait forever:
         cancel_work_sync()
           waits for the undervoltage work
 
-This needs an eMMC with power-off notification on a host that treats it as
-removable, and a regulator that reports undervoltage.
+This does not need a shutdown. It needs an eMMC with power-off
+notification on a host that treats it as removable, and a regulator that
+reports undervoltage.
 
 Don't wait for the undervoltage work in mmc_remove_card(). It is not needed
 when card detection removes the card, as the undervoltage work waits for
@@ -34,9 +35,10 @@ example by a shutdown that is itself still waiting. Hence always wait.
 
 Tested in QEMU only, on sdhci-pci with an emulated regulator. QEMU's eMMC
 has no power-off notification, so the kernel was changed to assume it.
-With the event sent up to 6 ms after the start of the mmc_rescan() that
-finds the card gone, 20 of 180 VMs hung before and 0 of 180 with this
-series.
+With the order above forced, 3 of 3 VMs hung before and 0 of 4 with this
+series. Without forced pauses, 20 of 180 hung before and 0 of 180 with
+this series. The undervoltage work started in 20 of them before, and hung
+every time. With this series it started in 52 and always finished.
 
 The problem was found in a review by GPT Astra. Claude Code (Claude Opus
 5.6) was used to reproduce it and to write the patch, the tests and this

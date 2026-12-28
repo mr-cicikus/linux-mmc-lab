@@ -4,7 +4,7 @@ This folder is meant to be read on its own, by a person or by another AI. It exp
 why it is written this way, how it was tested, and what we are least sure about. **Please try to prove it wrong.**
 
 Status: **proposal, not sent to linux-mmc yet.** The code and all planned tests are complete. Everything was tested in QEMU only. Claude Code (Claude Opus 5.6) wrote the
-patches, tests and these notes, under my direction. GPT Astra reviewed two earlier states of this branch. [Its first review](#first-outside-review-gpt-astra) led to patch 1, [its second](#second-outside-review-gpt-astra) found a mistake in that patch.
+patches, tests and these notes, under my direction. GPT Astra reviewed three earlier states of this branch. [Its first review](#first-outside-review-gpt-astra) led to patch 1, [its second](#second-outside-review-gpt-astra) found a mistake in that patch.
 
 | File | What it is |
 |---|---|
@@ -126,6 +126,9 @@ It reviewed commit 95afed9 of this branch, the first form of the three patches.
 | Our reader-unplug tests missed the gap | read the logs | right. New tests `m=6` and `m=8` |
 
 All campaigns were repeated on the final series after this change.
+
+A third look at commit 6fb5907 recounted the results from the logs and found no new problem in the code. It corrected the texts: two of the
+"statement stops" of the original kernel crashed before they reached the stop, and Bart, not only Sashiko, had asked for reading `rescan_disable` under the lock.
 
 ## Where we would look first
 
