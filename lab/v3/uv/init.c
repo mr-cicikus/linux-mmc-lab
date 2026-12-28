@@ -18,5 +18,11 @@ int main(void) {
 		usleep(arg(" d=", 0)); say("unbinding"); wr("/sys/bus/pci/drivers/sdhci-pci/unbind", "0000:00:01.0"); say("unbound"); usleep(400000); }
 	if (m == 5) { snprintf(b, sizeof(b), "%d", arg(" d=", 0)); wr(Q "lab_d", b); say("EJECT-NOW"); say(is(Q "lab_gone", 10000) ? "removal seen" : "NO REMOVAL"); }
 	if (m == 1 || m == 5) { say(is(Q "lab_done", 60000) ? "removal finished" : "REMOVAL NEVER FINISHED"); usleep(300000); }
+	if (m == 6 || m == 8) { /* undervoltage during a host unbind, card in place: 6 at position pos with a held suspend, 8 without holds, d us after the stop began */
+		snprintf(b, sizeof(b), "%d", arg(" hold=", 0)); wr(Q "lab_hold", b); if (m == 6) { snprintf(b, sizeof(b), "%d", arg(" pos=", 1)); wr(Q "lab_pos", b); } else { snprintf(b, sizeof(b), "%d", arg(" d=", 0)); wr(Q "lab_ud", b); }
+		say("unbinding"); wr("/sys/bus/pci/drivers/sdhci-pci/unbind", "0000:00:01.0"); say("unbound"); usleep(500000); }
+	if (m == 7) { /* the scan removes the card and finds it again, the event arrives in between */
+		wr(Q "lab_uv", "1"); wr(Q "lab_lost", "1"); say(is(Q "lab_done", 30000) ? "removal finished" : "REMOVAL NEVER FINISHED"); usleep(1500000);
+		f = open("/dev/mmcblk0", O_RDONLY); i = f >= 0 ? read(f, buf, 512) : -1; say(f < 0 ? "no block device" : i == 512 ? "read works" : "read fails"); if (f >= 0) close(f); }
 	say("poweroff now"); reboot(LINUX_REBOOT_CMD_POWER_OFF); for (;;) sleep(1);
 }

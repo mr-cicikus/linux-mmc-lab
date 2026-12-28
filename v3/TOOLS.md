@@ -69,8 +69,10 @@ python3 -I v3/mktables.py
 
 - `uvpatch.py` adds `uvlab.c` to any version of the code: a fixed regulator as VMMC of the PCI reader, and an event sent with
   `regulator_notifier_call_chain()`, so the normal notifier and work run. QEMU's eMMC is too old for power-off notification, so the flag is set by hand.
-- `init.c` modes: 1 to 3 force an order of events with pauses, 4 unplugs the reader during the undervoltage work, 5 has no pauses.
+- `init.c` modes: 1 to 3 force an order of events with pauses, 4 unplugs the reader during the undervoltage work, 5 has no pauses,
+  6 and 8 send the event while the reader is being removed (forced position, or a time without pauses), 7 makes one scan believe once that the card is gone.
+- In the logs, "OVERLAP undervoltage work" after a scan is only the work waiting for that scan. "OVERLAP emergency suspend" is the real thing.
 - `run.py` ejects through QMP and checks that the card is gone. "ok" means that QEMU exited by itself after `reboot: Power down`.
 - `run-pt.py` and `init-pt.c` are the statement stops with a marker written to `/dev/kmsg` in one piece, and with a confirmed eject.
-- `build.sh <"" | kasan | lock> <tag:commit>` builds, `go*.sh`, `final-*.sh` are the campaigns, `mkfinal.py` prints the tables.
+- `build.sh <"" | kasan | lock> <tag:commit>` and `build-o.sh` build. Tags: `o0` original, `o1` three patches in their first form, `o2` final series. `go*.sh`, `final-*.sh` are the campaigns, `mkfinal.py` prints the tables.
 - The paths at the top of these scripts are those of my lab (`L`, `W`). Adjust them.

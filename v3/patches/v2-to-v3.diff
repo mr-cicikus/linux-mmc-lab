@@ -33,7 +33,7 @@ index 5b3ac390a..dc99242a0 100644
  #define mmc_card_set_blockaddr(c) ((c)->state |= MMC_STATE_BLOCKADDR)
  #define mmc_card_set_ext_capacity(c) ((c)->state |= MMC_CARD_SDXC)
 diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
-index c9fe13350..71d378487 100644
+index c9fe13350..b4b0b320c 100644
 --- a/drivers/mmc/core/core.c
 +++ b/drivers/mmc/core/core.c
 @@ -2268,13 +2268,24 @@ int mmc_card_alternative_gpt_sector(struct mmc_card *card, sector_t *gpt_sector)
@@ -121,7 +121,7 @@ index c9fe13350..71d378487 100644
  }
  
  void __mmc_stop_host(struct mmc_host *host)
-@@ -2404,16 +2426,14 @@ void __mmc_stop_host(struct mmc_host *host)
+@@ -2404,10 +2426,7 @@ void __mmc_stop_host(struct mmc_host *host)
  	}
  	mutex_unlock(&mmc_detect_lock);
  
@@ -133,27 +133,17 @@ index c9fe13350..71d378487 100644
  	cancel_delayed_work_sync(&host->detect);
  }
  
- void mmc_stop_host(struct mmc_host *host)
+@@ -2415,6 +2434,10 @@ void mmc_stop_host(struct mmc_host *host)
  {
  	__mmc_stop_host(host);
-+	cancel_work_sync(&host->supply.uv_work);
  
- 	/* clear pm flags now and let card drivers set them as needed */
- 	host->pm_flags = 0;
-diff --git a/drivers/mmc/core/mmc.c b/drivers/mmc/core/mmc.c
-index 829947374..eefe7c75d 100644
---- a/drivers/mmc/core/mmc.c
-+++ b/drivers/mmc/core/mmc.c
-@@ -2194,6 +2194,9 @@ static void mmc_remove(struct mmc_host *host)
- 	get_device(&host->card->dev);
- 	mmc_remove_card(host->card);
- 
-+	/* No new undervoltage event can arrive, let the last one finish */
++	/* Finish undervoltage handling before the card is torn down */
++	mmc_regulator_unregister_undervoltage_notifier(host);
 +	cancel_work_sync(&host->supply.uv_work);
 +
- 	_mmc_suspend(host, MMC_POWEROFF_UNBIND);
+ 	/* clear pm flags now and let card drivers set them as needed */
+ 	host->pm_flags = 0;
  
- 	put_device(&host->card->dev);
 diff --git a/drivers/mmc/core/regulator.c b/drivers/mmc/core/regulator.c
 index d9f763e3c..37f8087cc 100644
 --- a/drivers/mmc/core/regulator.c

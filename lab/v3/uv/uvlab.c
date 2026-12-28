@@ -51,3 +51,27 @@ void lab_uv_gone(void)
 }
 void lab_uv_done(void) { WRITE_ONCE(lab_done, 1); pr_info("LAB: card removal finished\n"); }
 void lab_uv_work(int on) { WRITE_ONCE(lab_uvrun, on); pr_info("LAB: undervoltage work %s\n", on ? "begins" : "ends"); if (on && lab_slow) msleep(lab_slow); }
+
+/* Second review: does the undervoltage work overlap the teardown of the card when the whole host is removed?
+ * lab_pos 1: event right after card detection was stopped, 2: event right before bus_ops->remove(). The hook waits until the work is inside
+ * the emergency suspend, or 200 ms. lab_hold: ms the emergency suspend is held with the host claimed. lab_ud: no holds, event this many us
+ * after mmc_stop_host() began. lab_lost: the next scan believes once that the card is gone, although it is still there. */
+static int lab_pos, lab_hold, lab_ud = -1, lab_lost, lab_insus;
+module_param(lab_pos, int, 0644); module_param(lab_hold, int, 0644); module_param(lab_ud, int, 0644);
+static int lab_lost_set(const char *v, const struct kernel_param *kp) { int r = param_set_int(v, kp); if (!r && lab_lost) mmc_detect_change(lab_uv_host, 0); return r; }
+static const struct kernel_param_ops lab_lost_ops = { .set = lab_lost_set, .get = param_get_int };
+module_param_cb(lab_lost, &lab_lost_ops, &lab_lost, 0644);
+static int lab_ufire_fn(void *u) { u64 t = *(u64 *)u + lab_ud * 1000ull; while (ktime_get_ns() < t) cpu_relax(); lab_fire(); return 0; }
+void lab_uv_stop(int pos)
+{
+	static u64 t0; int i;
+
+	if (pos == 0 && lab_ud >= 0) { struct task_struct *t = kthread_run(lab_ufire_fn, &t0, "lab_ufire"); t0 = ktime_get_ns() + 2000000; (void)t; while (ktime_get_ns() < t0) cpu_relax(); }
+	if (!pos || pos != lab_pos) return;
+	pr_info("LAB: position %d reached\n", pos); lab_fire();
+	for (i = 0; i < 200 && !READ_ONCE(lab_insus); i++) usleep_range(1000, 1100);
+	pr_info("LAB: teardown continues, emergency suspend running=%d\n", READ_ONCE(lab_insus));
+}
+void lab_uv_sus(int on) { WRITE_ONCE(lab_insus, on); pr_info("LAB: emergency suspend %s\n", on ? "begins" : "ends"); if (on && lab_hold) msleep(lab_hold); }
+void lab_uv_chk(const char *w) { if (READ_ONCE(lab_insus)) pr_info("LAB: OVERLAP emergency suspend with %s\n", w); else if (READ_ONCE(lab_uvrun)) pr_info("LAB: OVERLAP undervoltage work with %s\n", w); }
+int lab_uv_lost(int err) { if (lab_lost) { lab_lost = 0; pr_info("LAB: pretending the card is gone\n"); return 1; } return err; }

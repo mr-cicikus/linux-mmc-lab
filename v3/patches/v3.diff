@@ -30,7 +30,7 @@ index 92ad39c0c..6a7252ee3 100644
  	}
  	of_node_put(card->dev.of_node);
 diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
-index 9b1de79fe..71d378487 100644
+index 9b1de79fe..b4b0b320c 100644
 --- a/drivers/mmc/core/core.c
 +++ b/drivers/mmc/core/core.c
 @@ -2268,13 +2268,24 @@ int mmc_card_alternative_gpt_sector(struct mmc_card *card, sector_t *gpt_sector)
@@ -88,7 +88,7 @@ index 9b1de79fe..71d378487 100644
  
  	if (power_up) {
  		mmc_claim_host(host);
-@@ -2369,27 +2394,46 @@ void mmc_start_host(struct mmc_host *host)
+@@ -2369,21 +2394,39 @@ void mmc_start_host(struct mmc_host *host)
  		mmc_release_host(host);
  	}
  
@@ -135,13 +135,17 @@ index 9b1de79fe..71d378487 100644
  	cancel_delayed_work_sync(&host->detect);
  }
  
- void mmc_stop_host(struct mmc_host *host)
+@@ -2391,6 +2434,10 @@ void mmc_stop_host(struct mmc_host *host)
  {
  	__mmc_stop_host(host);
-+	cancel_work_sync(&host->supply.uv_work);
  
++	/* Finish undervoltage handling before the card is torn down */
++	mmc_regulator_unregister_undervoltage_notifier(host);
++	cancel_work_sync(&host->supply.uv_work);
++
  	/* clear pm flags now and let card drivers set them as needed */
  	host->pm_flags = 0;
+ 
 diff --git a/drivers/mmc/core/core.h b/drivers/mmc/core/core.h
 index d3a2ff00b..b4d5981b4 100644
 --- a/drivers/mmc/core/core.h
@@ -216,20 +220,6 @@ index 238850a65..24975aecf 100644
  	class_unregister(&mmc_host_class);
  }
  
-diff --git a/drivers/mmc/core/mmc.c b/drivers/mmc/core/mmc.c
-index 829947374..eefe7c75d 100644
---- a/drivers/mmc/core/mmc.c
-+++ b/drivers/mmc/core/mmc.c
-@@ -2194,6 +2194,9 @@ static void mmc_remove(struct mmc_host *host)
- 	get_device(&host->card->dev);
- 	mmc_remove_card(host->card);
- 
-+	/* No new undervoltage event can arrive, let the last one finish */
-+	cancel_work_sync(&host->supply.uv_work);
-+
- 	_mmc_suspend(host, MMC_POWEROFF_UNBIND);
- 
- 	put_device(&host->card->dev);
 diff --git a/drivers/mmc/core/regulator.c b/drivers/mmc/core/regulator.c
 index d9f763e3c..37f8087cc 100644
 --- a/drivers/mmc/core/regulator.c

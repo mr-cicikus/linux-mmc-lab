@@ -29,7 +29,7 @@ def run(j):
     p.kill(); p.wait(); os.path.exists(m) and os.unlink(m); s = open(log, errors='replace').read()
     if res == 'ok' and 'reboot: Power down' not in s: res = 'exited'
     if res == 'ok' and re.search(r'WARNING:|BUG:|KASAN:|ODEBUG:|possible circular', s): res = 'SPLAT'
-    r = {'img': i, 'app': app, 'v': v, 'res': res, 'eject_confirmed': ej, 'start': 'start state ok=yes' in s, 'removal': 'found the card gone' in s, 'uv': 'undervoltage work begins' in s, 'uv_end': 'undervoltage work ends' in s, 'log': os.path.basename(log)}
+    r = {'img': i, 'app': app, 'v': v, 'res': res, 'eject_confirmed': ej, 'start': 'start state ok=yes' in s, 'removal': 'found the card gone' in s, 'uv': 'undervoltage work begins' in s, 'uv_end': 'undervoltage work ends' in s, 'overlap': sorted(set(re.findall(r'OVERLAP (.*?)\r?\n', s))), 'sus': 'emergency suspend begins' in s, 'log': os.path.basename(log)}
     open(out + '/results.jsonl', 'a').write(json.dumps(r) + '\n'); return r
 with ThreadPoolExecutor(int(par)) as x: R = list(x.map(run, [(n, i, v) for n in range(rep) for v in vals for i in imgs.split(',')]))
-for k, c in sorted(collections.Counter((r['img'], r['res'], 'eject=%s removal=%s uv=%s uv_end=%s' % (r['eject_confirmed'], r['removal'], r['uv'], r['uv_end'])) for r in R).items()): print(app, *k, c)
+for k, c in sorted(collections.Counter((r['img'], r['res'], 'eject=%s removal=%s uv=%s uv_end=%s' % (r['eject_confirmed'], r['removal'], r['uv'], r['uv_end']) + (' OVERLAP ' + '; '.join(r['overlap']) if r['overlap'] else '')) for r in R).items()): print(app, *k, c)

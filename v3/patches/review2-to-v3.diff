@@ -1,0 +1,28 @@
+diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+index 71d378487..b4b0b320c 100644
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -2433,6 +2433,9 @@ void __mmc_stop_host(struct mmc_host *host)
+ void mmc_stop_host(struct mmc_host *host)
+ {
+ 	__mmc_stop_host(host);
++
++	/* Finish undervoltage handling before the card is torn down */
++	mmc_regulator_unregister_undervoltage_notifier(host);
+ 	cancel_work_sync(&host->supply.uv_work);
+ 
+ 	/* clear pm flags now and let card drivers set them as needed */
+diff --git a/drivers/mmc/core/mmc.c b/drivers/mmc/core/mmc.c
+index eefe7c75d..829947374 100644
+--- a/drivers/mmc/core/mmc.c
++++ b/drivers/mmc/core/mmc.c
+@@ -2194,9 +2194,6 @@ static void mmc_remove(struct mmc_host *host)
+ 	get_device(&host->card->dev);
+ 	mmc_remove_card(host->card);
+ 
+-	/* No new undervoltage event can arrive, let the last one finish */
+-	cancel_work_sync(&host->supply.uv_work);
+-
+ 	_mmc_suspend(host, MMC_POWEROFF_UNBIND);
+ 
+ 	put_device(&host->card->dev);

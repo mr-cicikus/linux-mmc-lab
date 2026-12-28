@@ -18,6 +18,9 @@ PCI reader with an eMMC, emulated regulator. "ok" means here that the VM really 
 | scan finds the card gone, then undervoltage, no shutdown | two-patch version 3 | normal | 3 HANG |
 | scan finds the card gone, then undervoltage, no shutdown | original + patch 1 | normal | 3 ok |
 | scan finds the card gone, then undervoltage, no shutdown | patch 1 + two-patch version 3 | normal | 3 ok |
+| scan finds the card gone, then undervoltage, no shutdown | three patches, first form | KASAN, debug objects | 2 ok |
+| scan finds the card gone, then undervoltage, no shutdown | three patches, first form | lockdep | 2 ok |
+| scan finds the card gone, then undervoltage, no shutdown | three patches, first form | normal | 4 ok |
 | scan finds the card gone, then undervoltage, no shutdown | final series | KASAN, debug objects | 2 ok |
 | scan finds the card gone, then undervoltage, no shutdown | final series | lockdep | 2 ok |
 | scan finds the card gone, then undervoltage, no shutdown | final series | normal | 4 ok |
@@ -26,6 +29,9 @@ PCI reader with an eMMC, emulated regulator. "ok" means here that the VM really 
 | scan finds the card gone, then shutdown stops detection, then undervoltage | two-patch version 3 | normal | 3 HANG |
 | scan finds the card gone, then shutdown stops detection, then undervoltage | original + patch 1 | normal | 3 HANG |
 | scan finds the card gone, then shutdown stops detection, then undervoltage | patch 1 + two-patch version 3 | normal | 3 ok |
+| scan finds the card gone, then shutdown stops detection, then undervoltage | three patches, first form | KASAN, debug objects | 2 ok |
+| scan finds the card gone, then shutdown stops detection, then undervoltage | three patches, first form | lockdep | 2 ok |
+| scan finds the card gone, then shutdown stops detection, then undervoltage | three patches, first form | normal | 4 ok |
 | scan finds the card gone, then shutdown stops detection, then undervoltage | final series | KASAN, debug objects | 2 ok |
 | scan finds the card gone, then shutdown stops detection, then undervoltage | final series | lockdep | 2 ok |
 | scan finds the card gone, then shutdown stops detection, then undervoltage | final series | normal | 4 ok |
@@ -34,6 +40,9 @@ PCI reader with an eMMC, emulated regulator. "ok" means here that the VM really 
 | the same without undervoltage (control) | two-patch version 3 | normal | 3 ok |
 | the same without undervoltage (control) | original + patch 1 | normal | 3 HANG |
 | the same without undervoltage (control) | patch 1 + two-patch version 3 | normal | 3 ok |
+| the same without undervoltage (control) | three patches, first form | KASAN, debug objects | 2 ok |
+| the same without undervoltage (control) | three patches, first form | lockdep | 2 ok |
+| the same without undervoltage (control) | three patches, first form | normal | 4 ok |
 | the same without undervoltage (control) | final series | KASAN, debug objects | 2 ok |
 | the same without undervoltage (control) | final series | lockdep | 2 ok |
 | the same without undervoltage (control) | final series | normal | 4 ok |
@@ -44,13 +53,17 @@ The original and "original + patch 1" also hang in the last two orders because o
 
 | Kernel | Checker | VMs | Result | Undervoltage work ran |
 |---|---|---|---|---|
-| final series | KASAN, debug objects | 10 | 10 ok | 9 |
-| final series | lockdep | 10 | 2 HANG, 8 ok | 10 |
-| final series | lockdep, hang limit 20 s | 8 | 8 ok | 8 |
-| final series | normal | 60 | 60 ok | 48 |
+| final series | KASAN, debug objects | 10 | 10 ok | 8 |
+| final series | lockdep | 10 | 10 ok | 10 |
+| final series | normal | 180 | 180 ok | 52 |
 | original | normal | 60 | 18 HANG, 42 ok | 18 |
+| original, second round | normal | 180 | 20 HANG, 160 ok | 20 |
+| three patches, first form | KASAN, debug objects | 10 | 10 ok | 9 |
+| three patches, first form | lockdep | 10 | 2 HANG, 8 ok | 10 |
+| three patches, first form | lockdep, hang limit 20 s | 8 | 8 ok | 8 |
+| three patches, first form | normal | 60 | 60 ok | 48 |
 
-The 2 HANG reports of the final series with lockdep are not deadlocks: the removal took 5.2 s in these slow VMs, the hang detector was set to 5 s, and both then finished and switched off. Repeated with 20 s.
+"Second round" ran at the same time and under the same load as the final series, so compare these two. The 2 HANG reports of the first form with lockdep are not deadlocks: the removal took 5.2 s in these slow VMs, the hang detector was set to 5 s, and both then finished and switched off. Repeated with 20 s.
 
 ### Reader unplugged while the undervoltage work is running
 
@@ -59,9 +72,50 @@ The 2 HANG reports of the final series with lockdep are not deadlocks: the remov
 | card in place | final series | KASAN, debug objects | 5 ok |
 | card in place | final series | lockdep | 5 ok |
 | card in place | final series | normal | 13 ok |
+| card in place | three patches, first form | KASAN, debug objects | 5 ok |
+| card in place | three patches, first form | lockdep | 5 ok |
+| card in place | three patches, first form | normal | 13 ok |
 | card pulled first | final series | KASAN, debug objects | 4 ok |
 | card pulled first | final series | lockdep | 4 ok |
 | card pulled first | final series | normal | 9 ok |
+| card pulled first | three patches, first form | KASAN, debug objects | 4 ok |
+| card pulled first | three patches, first form | lockdep | 4 ok |
+| card pulled first | three patches, first form | normal | 9 ok |
+
+### Second review: does the undervoltage work touch the card while it is torn down?
+
+The reader is unbound with the eMMC in place. "Overlap" means that the emergency suspend was running when `mmc_remove_card()` reached `device_del()` or the CQE teardown.
+"Event not handled" means that the notifier was already gone, so the ordinary removal powers the card off.
+
+| Event | Kernel | Checker | VMs | Result | Overlap | Event not handled |
+|---|---|---|---|---|---|---|
+| forced, right after detection was stopped | original | normal | 5 | 5 ok | 0 | 0 |
+| forced, right after detection was stopped | three patches, first form | KASAN, debug objects | 2 | 2 ok | 0 | 0 |
+| forced, right after detection was stopped | three patches, first form | lockdep | 2 | 2 ok | 0 | 0 |
+| forced, right after detection was stopped | three patches, first form | normal | 5 | 5 ok | 0 | 0 |
+| forced, right after detection was stopped | final series | KASAN, debug objects | 2 | 2 ok | 0 | 0 |
+| forced, right after detection was stopped | final series | lockdep | 2 | 2 ok | 0 | 0 |
+| forced, right after detection was stopped | final series | normal | 5 | 5 ok | 0 | 0 |
+| forced, right before the card is removed | original | normal | 5 | 5 ok | 0 | 0 |
+| forced, right before the card is removed | three patches, first form | KASAN, debug objects | 2 | 2 ok | 2 | 0 |
+| forced, right before the card is removed | three patches, first form | lockdep | 2 | 2 ok | 2 | 0 |
+| forced, right before the card is removed | three patches, first form | normal | 5 | 5 ok | 5 | 0 |
+| forced, right before the card is removed | final series | KASAN, debug objects | 2 | 2 ok | 0 | 2 |
+| forced, right before the card is removed | final series | lockdep | 2 | 2 ok | 0 | 2 |
+| forced, right before the card is removed | final series | normal | 5 | 5 ok | 0 | 5 |
+| no pauses, 0 to 590 us after the removal began | original | normal | 60 | 60 ok | 0 | 58 |
+| no pauses, 0 to 590 us after the removal began | three patches, first form | normal | 60 | 60 ok | 21 | 25 |
+| no pauses, 0 to 590 us after the removal began | final series | normal | 60 | 60 ok | 0 | 55 |
+
+### Second review: the same scan removes the card and finds it again
+
+| Kernel | Checker | Result | New card suspended by the waiting work | Read afterwards |
+|---|---|---|---|---|
+| original | normal | 4 HANG | 0 | 4 not reached |
+| three patches, first form | normal | 4 ok | 4 | 4 fails, as intended |
+| final series | KASAN, debug objects | 3 ok | 3 | 3 fails, as intended |
+| final series | lockdep | 3 ok | 3 | 3 fails, as intended |
+| final series | normal | 4 ok | 4 | 4 fails, as intended |
 
 ## Final series: a stop at nearly every statement
 
@@ -70,7 +124,7 @@ The 2 HANG reports of the final series with lockdep are not deadlocks: the remov
 | card pulled, then shutdown | 130 ok | 132 ok | 262 yes |
 | shutdown, then card pulled | 76 ok | 78 ok | 154 yes |
 | shutdown, then reader unplugged | 76 ok | 78 ok | not needed |
-| reader unplugged, then shutdown | 141 ok | 143 ok | not needed |
+| reader unplugged, then shutdown | 142 ok | 144 ok | not needed |
 | reader added, then shutdown | 164 ok | 181 ok | not needed |
 | reader added, card pulled, then shutdown | 205 ok | 213 ok | 418 yes |
 
@@ -104,7 +158,7 @@ The 2 HANG reports of the final series with lockdep are not deadlocks: the remov
 
 ## Earlier campaign, on the two-patch version 3
 
-This is the state GPT Astra reviewed. The final series adds the undervoltage fix and one more check in `mmc_start_host()`. 7 of the SPI statement stops below did not eject the card in QEMU.
+This is the state of the first review by GPT Astra. The final series adds the undervoltage fix and one more check in `mmc_start_host()`. 7 of the SPI statement stops below did not eject the card in QEMU.
 
 ### Many races per VM
 

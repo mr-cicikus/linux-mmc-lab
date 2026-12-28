@@ -1,5 +1,5 @@
 diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
-index fe2a0165d..71d378487 100644
+index fe2a0165d..b4b0b320c 100644
 --- a/drivers/mmc/core/core.c
 +++ b/drivers/mmc/core/core.c
 @@ -2377,9 +2377,17 @@ void mmc_start_host(struct mmc_host *host)
@@ -20,7 +20,7 @@ index fe2a0165d..71d378487 100644
  	if (power_up) {
  		mmc_claim_host(host);
  		mmc_power_up(host, host->ocr_avail);
-@@ -2418,16 +2426,14 @@ void __mmc_stop_host(struct mmc_host *host)
+@@ -2418,10 +2426,7 @@ void __mmc_stop_host(struct mmc_host *host)
  	}
  	mutex_unlock(&mmc_detect_lock);
  
@@ -32,27 +32,17 @@ index fe2a0165d..71d378487 100644
  	cancel_delayed_work_sync(&host->detect);
  }
  
- void mmc_stop_host(struct mmc_host *host)
+@@ -2429,6 +2434,10 @@ void mmc_stop_host(struct mmc_host *host)
  {
  	__mmc_stop_host(host);
-+	cancel_work_sync(&host->supply.uv_work);
  
- 	/* clear pm flags now and let card drivers set them as needed */
- 	host->pm_flags = 0;
-diff --git a/drivers/mmc/core/mmc.c b/drivers/mmc/core/mmc.c
-index 829947374..eefe7c75d 100644
---- a/drivers/mmc/core/mmc.c
-+++ b/drivers/mmc/core/mmc.c
-@@ -2194,6 +2194,9 @@ static void mmc_remove(struct mmc_host *host)
- 	get_device(&host->card->dev);
- 	mmc_remove_card(host->card);
- 
-+	/* No new undervoltage event can arrive, let the last one finish */
++	/* Finish undervoltage handling before the card is torn down */
++	mmc_regulator_unregister_undervoltage_notifier(host);
 +	cancel_work_sync(&host->supply.uv_work);
 +
- 	_mmc_suspend(host, MMC_POWEROFF_UNBIND);
+ 	/* clear pm flags now and let card drivers set them as needed */
+ 	host->pm_flags = 0;
  
- 	put_device(&host->card->dev);
 diff --git a/drivers/mmc/core/regulator.c b/drivers/mmc/core/regulator.c
 index d9f763e3c..37f8087cc 100644
 --- a/drivers/mmc/core/regulator.c
