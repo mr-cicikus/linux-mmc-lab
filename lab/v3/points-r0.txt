@@ -1,0 +1,278 @@
+1 core.c:mmc_rescan | if (host->rescan_disable)
+2 core.c:mmc_rescan | if (!mmc_card_is_removable(host) && host->rescan_entered)
+3 core.c:mmc_rescan | host->rescan_entered = 1;
+4 core.c:mmc_rescan | if (host->trigger_card_event && host->ops->card_event) {
+5 core.c:mmc_rescan | mmc_claim_host(host);
+6 core.c:mmc_rescan | host->ops->card_event(host);
+7 core.c:mmc_rescan | mmc_release_host(host);
+8 core.c:mmc_rescan | host->trigger_card_event = false;
+9 core.c:mmc_rescan | if (host->bus_ops)
+10 core.c:mmc_rescan | host->detect_change = 0;
+11 core.c:mmc_rescan | if (host->bus_ops != NULL)
+12 core.c:mmc_rescan | mmc_claim_host(host);
+13 core.c:mmc_rescan | if (mmc_card_is_removable(host) && host->ops->get_cd &&
+14 core.c:mmc_rescan | mmc_power_off(host);
+15 core.c:mmc_rescan | mmc_release_host(host);
+16 core.c:mmc_rescan | goto out;
+17 core.c:mmc_rescan | if (mmc_card_sd_express(host)) {
+18 core.c:mmc_rescan | mmc_release_host(host);
+19 core.c:mmc_rescan | goto out;
+20 core.c:mmc_rescan | if (!mmc_attach_sd_uhs2(host)) {
+21 core.c:mmc_rescan | mmc_release_host(host);
+22 core.c:mmc_rescan | goto out;
+23 core.c:mmc_rescan | for (i = 0; i < ARRAY_SIZE(freqs); i++) {
+24 core.c:mmc_rescan | if (freq > host->f_max) {
+25 core.c:mmc_rescan | if (i + 1 < ARRAY_SIZE(freqs))
+26 core.c:mmc_rescan | freq = host->f_max;
+27 core.c:mmc_rescan | if (!mmc_rescan_try_freq(host, max(freq, host->f_min)))
+28 core.c:mmc_rescan | if (freqs[i] <= host->f_min)
+29 core.c:mmc_rescan | if (!mmc_card_is_removable(host) && !host->bus_ops)
+30 core.c:mmc_rescan | host->err_stats[MMC_ERR_CMD_TIMEOUT] = 0;
+31 core.c:mmc_rescan | mmc_release_host(host);
+32 core.c:mmc_rescan | if (host->caps & MMC_CAP_NEEDS_POLL)
+33 core.c:_mmc_detect_card_removed | if (!host->card || mmc_card_removed(host->card))
+34 core.c:_mmc_detect_card_removed | ret = host->bus_ops->alive(host);
+35 core.c:_mmc_detect_card_removed | if (!ret && host->ops->get_cd && !host->ops->get_cd(host)) {
+36 core.c:_mmc_detect_card_removed | mmc_detect_change(host, msecs_to_jiffies(200));
+37 core.c:_mmc_detect_card_removed | pr_debug("%s: card removed too slowly\n", mmc_hostname(host));
+38 core.c:_mmc_detect_card_removed | if (ret) {
+39 core.c:_mmc_detect_card_removed | mmc_card_set_removed(host->card);
+40 core.c:_mmc_detect_card_removed | pr_debug("%s: card remove detected\n", mmc_hostname(host));
+41 core.c:_mmc_detect_card_removed | return ret;
+42 core.c:mmc_start_host | host->f_init = max(min(freqs[0], host->f_max), host->f_min);
+43 core.c:mmc_start_host | host->rescan_disable = 0;
+44 core.c:mmc_start_host | if (power_up) {
+45 core.c:mmc_start_host | mmc_claim_host(host);
+46 core.c:mmc_start_host | mmc_power_up(host, host->ocr_avail);
+47 core.c:mmc_start_host | mmc_release_host(host);
+48 core.c:mmc_start_host | mmc_gpiod_request_cd_irq(host);
+49 core.c:mmc_start_host | _mmc_detect_change(host, 0, false);
+50 core.c:__mmc_stop_host | if (host->rescan_disable)
+51 core.c:__mmc_stop_host | if (host->slot.cd_irq >= 0) {
+52 core.c:__mmc_stop_host | mmc_gpio_set_cd_wake(host, false);
+53 core.c:__mmc_stop_host | disable_irq(host->slot.cd_irq);
+54 core.c:__mmc_stop_host | host->rescan_disable = 1;
+55 core.c:__mmc_stop_host | cancel_delayed_work_sync(&host->detect);
+56 core.c:mmc_stop_host | __mmc_stop_host(host);
+57 core.c:mmc_stop_host | host->pm_flags = 0;
+58 core.c:mmc_stop_host | if (host->bus_ops) {
+59 core.c:mmc_stop_host | host->bus_ops->remove(host);
+60 core.c:mmc_stop_host | mmc_claim_host(host);
+61 core.c:mmc_stop_host | mmc_detach_bus(host);
+62 core.c:mmc_stop_host | mmc_power_off(host);
+63 core.c:mmc_stop_host | mmc_release_host(host);
+64 core.c:mmc_stop_host | return;
+65 core.c:mmc_stop_host | mmc_claim_host(host);
+66 core.c:mmc_stop_host | mmc_power_off(host);
+67 core.c:mmc_stop_host | mmc_release_host(host);
+68 core.c:mmc_detach_bus | host->bus_ops = NULL;
+69 core.c:mmc_attach_bus | host->bus_ops = ops;
+70 core.c:mmc_power_off | if (host->ios.power_mode == MMC_POWER_OFF)
+71 core.c:mmc_power_off | mmc_pwrseq_power_off(host);
+72 core.c:mmc_power_off | host->ios.clock = 0;
+73 core.c:mmc_power_off | host->ios.vdd = 0;
+74 core.c:mmc_power_off | host->ios.power_mode = MMC_POWER_OFF;
+75 core.c:mmc_power_off | mmc_set_initial_state(host);
+76 core.c:mmc_power_off | mmc_delay_us(host->ios.power_off_delay_us);
+77 core.c:mmc_power_up | if (host->ios.power_mode == MMC_POWER_ON)
+78 core.c:mmc_power_up | mmc_pwrseq_pre_power_on(host);
+79 core.c:mmc_power_up | host->ios.vdd = fls(ocr) - 1;
+80 core.c:mmc_power_up | host->ios.power_mode = MMC_POWER_UP;
+81 core.c:mmc_power_up | mmc_set_initial_state(host);
+82 core.c:mmc_power_up | mmc_set_initial_signal_voltage(host);
+83 core.c:mmc_power_up | mmc_delay(host->ios.power_delay_ms);
+84 core.c:mmc_power_up | mmc_pwrseq_post_power_on(host);
+85 core.c:mmc_power_up | host->ios.clock = host->f_init;
+86 core.c:mmc_power_up | host->ios.power_mode = MMC_POWER_ON;
+87 core.c:mmc_power_up | mmc_set_ios(host);
+88 core.c:mmc_power_up | mmc_delay(host->ios.power_delay_ms);
+89 bus.c:mmc_bus_shutdown | if (dev->driver && drv->shutdown)
+90 bus.c:mmc_bus_shutdown | __mmc_stop_host(host);
+91 bus.c:mmc_bus_shutdown | if (host->bus_ops->shutdown) {
+92 bus.c:mmc_bus_shutdown | ret = host->bus_ops->shutdown(host);
+93 bus.c:mmc_bus_shutdown | if (ret)
+94 bus.c:mmc_bus_remove | drv->remove(card);
+95 bus.c:mmc_bus_probe | return drv->probe(card);
+96 bus.c:mmc_add_card | dev_set_name(&card->dev, "%s:%04x", mmc_hostname(card->host), card->rca);
+97 bus.c:mmc_add_card | dev_set_removable(&card->dev,
+98 bus.c:mmc_add_card | switch (card->type) {
+99 bus.c:mmc_add_card | type = "MMC";
+100 bus.c:mmc_add_card | break;
+101 bus.c:mmc_add_card | type = "SD";
+102 bus.c:mmc_add_card | if (mmc_card_blockaddr(card)) {
+103 bus.c:mmc_add_card | if (mmc_card_ult_capacity(card))
+104 bus.c:mmc_add_card | break;
+105 bus.c:mmc_add_card | type = "SDIO";
+106 bus.c:mmc_add_card | break;
+107 bus.c:mmc_add_card | type = "SD-combo";
+108 bus.c:mmc_add_card | if (mmc_card_blockaddr(card))
+109 bus.c:mmc_add_card | break;
+110 bus.c:mmc_add_card | type = "?";
+111 bus.c:mmc_add_card | break;
+112 bus.c:mmc_add_card | if (mmc_card_hs(card))
+113 bus.c:mmc_add_card | if (mmc_card_uhs(card) &&
+114 bus.c:mmc_add_card | if (mmc_host_is_spi(card->host))
+115 bus.c:mmc_add_card | mmc_add_card_debugfs(card);
+116 bus.c:mmc_add_card | card->dev.of_node = mmc_of_find_child_device(card->host, 0);
+117 bus.c:mmc_add_card | device_enable_async_suspend(&card->dev);
+118 bus.c:mmc_add_card | ret = device_add(&card->dev);
+119 bus.c:mmc_add_card | if (ret)
+120 bus.c:mmc_add_card | mmc_card_set_present(card);
+121 bus.c:mmc_add_card | if (mmc_card_mmc(card) &&
+122 bus.c:mmc_add_card | return 0;
+123 bus.c:mmc_remove_card | if (mmc_card_present(card))
+124 bus.c:mmc_remove_card | mmc_remove_card_debugfs(card);
+125 bus.c:mmc_remove_card | if (mmc_card_present(card)) {
+126 bus.c:mmc_remove_card | if (mmc_host_is_spi(card->host)) {
+127 bus.c:mmc_remove_card | pr_info("%s: SPI card removed\n",
+128 bus.c:mmc_remove_card | pr_info("%s: card %04x removed\n",
+129 bus.c:mmc_remove_card | device_del(&card->dev);
+130 bus.c:mmc_remove_card | of_node_put(card->dev.of_node);
+131 bus.c:mmc_remove_card | if (host->cqe_enabled) {
+132 bus.c:mmc_remove_card | host->cqe_ops->cqe_disable(host);
+133 bus.c:mmc_remove_card | host->cqe_enabled = false;
+134 bus.c:mmc_remove_card | put_device(&card->dev);
+135 host.c:mmc_host_classdev_shutdown | __mmc_stop_host(host);
+136 host.c:mmc_host_classdev_shutdown | return 0;
+137 host.c:mmc_add_host | err = mmc_validate_host_caps(host);
+138 host.c:mmc_add_host | if (err)
+139 host.c:mmc_add_host | err = device_add(&host->class_dev);
+140 host.c:mmc_add_host | if (err)
+141 host.c:mmc_add_host | led_trigger_register_simple(dev_name(&host->class_dev), &host->led);
+142 host.c:mmc_add_host | mmc_add_host_debugfs(host);
+143 host.c:mmc_add_host | mmc_start_host(host);
+144 host.c:mmc_add_host | return 0;
+145 host.c:mmc_remove_host | mmc_stop_host(host);
+146 host.c:mmc_remove_host | mmc_remove_host_debugfs(host);
+147 host.c:mmc_remove_host | device_del(&host->class_dev);
+148 host.c:mmc_remove_host | led_trigger_unregister_simple(host->led);
+149 sd.c:mmc_sd_detect | mmc_get_card(host->card, NULL);
+150 sd.c:mmc_sd_detect | err = _mmc_detect_card_removed(host);
+151 sd.c:mmc_sd_detect | mmc_put_card(host->card, NULL);
+152 sd.c:mmc_sd_detect | if (err) {
+153 sd.c:mmc_sd_detect | mmc_remove_card(host->card);
+154 sd.c:mmc_sd_detect | host->card = NULL;
+155 sd.c:mmc_sd_detect | mmc_claim_host(host);
+156 sd.c:mmc_sd_detect | mmc_detach_bus(host);
+157 sd.c:mmc_sd_detect | mmc_power_off(host);
+158 sd.c:mmc_sd_detect | mmc_release_host(host);
+159 sd.c:_mmc_sd_suspend | mmc_claim_host(host);
+160 sd.c:_mmc_sd_suspend | if (mmc_card_suspended(card))
+161 sd.c:_mmc_sd_suspend | if (sd_can_poweroff_notify(card))
+162 sd.c:_mmc_sd_suspend | if (!err) {
+163 sd.c:_mmc_sd_suspend | mmc_power_off(host);
+164 sd.c:_mmc_sd_suspend | mmc_card_set_suspended(card);
+165 sd.c:_mmc_sd_suspend | mmc_release_host(host);
+166 sd.c:_mmc_sd_suspend | return err;
+167 sd.c:mmc_sd_remove | get_device(&host->card->dev);
+168 sd.c:mmc_sd_remove | mmc_remove_card(host->card);
+169 sd.c:mmc_sd_remove | _mmc_sd_suspend(host);
+170 sd.c:mmc_sd_remove | put_device(&host->card->dev);
+171 sd.c:mmc_sd_remove | host->card = NULL;
+172 sd.c:mmc_attach_sd | WARN_ON(!host->claimed);
+173 sd.c:mmc_attach_sd | err = mmc_send_app_op_cond(host, 0, &ocr);
+174 sd.c:mmc_attach_sd | if (err)
+175 sd.c:mmc_attach_sd | mmc_attach_bus(host, &mmc_sd_ops);
+176 sd.c:mmc_attach_sd | if (host->ocr_avail_sd)
+177 sd.c:mmc_attach_sd | if (mmc_host_is_spi(host)) {
+178 sd.c:mmc_attach_sd | mmc_go_idle(host);
+179 sd.c:mmc_attach_sd | err = mmc_spi_read_ocr(host, 0, &ocr);
+180 sd.c:mmc_attach_sd | if (err)
+181 sd.c:mmc_attach_sd | ocr &= ~0x7FFF;
+182 sd.c:mmc_attach_sd | rocr = mmc_select_voltage(host, ocr);
+183 sd.c:mmc_attach_sd | if (!rocr) {
+184 sd.c:mmc_attach_sd | err = -EINVAL;
+185 sd.c:mmc_attach_sd | goto err;
+186 sd.c:mmc_attach_sd | err = mmc_sd_init_card(host, rocr, NULL);
+187 sd.c:mmc_attach_sd | if (err)
+188 sd.c:mmc_attach_sd | mmc_release_host(host);
+189 sd.c:mmc_attach_sd | err = mmc_add_card(host->card);
+190 sd.c:mmc_attach_sd | if (err)
+191 sd.c:mmc_attach_sd | mmc_claim_host(host);
+192 sd.c:mmc_attach_sd | return 0;
+193 sd.c:mmc_attach_sd | mmc_remove_card(host->card);
+194 sd.c:mmc_attach_sd | host->card = NULL;
+195 sd.c:mmc_attach_sd | mmc_claim_host(host);
+196 sd.c:mmc_attach_sd | mmc_detach_bus(host);
+197 sd.c:mmc_attach_sd | pr_err("%s: error %d whilst initialising SD card\n",
+198 sd.c:mmc_attach_sd | return err;
+199 block.c:mmc_blk_remove | mmc_blk_remove_debugfs(card, md);
+200 block.c:mmc_blk_remove | mmc_blk_remove_parts(card, md);
+201 block.c:mmc_blk_remove | pm_runtime_get_sync(&card->dev);
+202 block.c:mmc_blk_remove | if (md->part_curr != md->part_type) {
+203 block.c:mmc_blk_remove | mmc_claim_host(card->host);
+204 block.c:mmc_blk_remove | mmc_blk_part_switch(card, md->part_type);
+205 block.c:mmc_blk_remove | mmc_release_host(card->host);
+206 block.c:mmc_blk_remove | if (!mmc_card_sd_combo(card))
+207 block.c:mmc_blk_remove | pm_runtime_put_noidle(&card->dev);
+208 block.c:mmc_blk_remove | mmc_blk_remove_req(md);
+209 block.c:mmc_blk_remove | destroy_workqueue(card->complete_wq);
+210 block.c:mmc_blk_remove_req | del_gendisk(md->disk);
+211 block.c:mmc_blk_remove_req | mmc_cleanup_queue(&md->queue);
+212 block.c:mmc_blk_remove_req | mmc_blk_put(md);
+213 block.c:_mmc_blk_suspend | if (md) {
+214 block.c:_mmc_blk_suspend | mmc_queue_suspend(&md->queue);
+215 block.c:_mmc_blk_suspend | list_for_each_entry(part_md, &md->part, part) {
+216 block.c:_mmc_blk_suspend | mmc_queue_suspend(&part_md->queue);
+217 block.c:_mmc_blk_suspend | return 0;
+218 block.c:mmc_blk_shutdown | _mmc_blk_suspend(card);
+219 core.c:device_del | device_lock(dev);
+220 core.c:device_del | kill_device(dev);
+221 core.c:device_del | device_unlock(dev);
+222 core.c:device_del | if (dev->fwnode && dev->fwnode->dev == dev)
+223 core.c:device_del | noio_flag = memalloc_noio_save();
+224 core.c:device_del | bus_notify(dev, BUS_NOTIFY_DEL_DEVICE);
+225 core.c:device_del | dpm_sysfs_remove(dev);
+226 core.c:device_del | if (parent)
+227 core.c:device_del | if (MAJOR(dev->devt)) {
+228 core.c:device_del | devtmpfs_delete_node(dev);
+229 core.c:device_del | device_remove_sys_dev_entry(dev);
+230 core.c:device_del | device_remove_file(dev, &dev_attr_dev);
+231 core.c:device_del | sp = class_to_subsys(dev->class);
+232 core.c:device_del | if (sp) {
+233 core.c:device_del | device_remove_class_symlinks(dev);
+234 core.c:device_del | mutex_lock(&sp->mutex);
+235 core.c:device_del | list_for_each_entry(class_intf, &sp->interfaces, node)
+236 core.c:device_del | klist_del(&dev->p->knode_class);
+237 core.c:device_del | mutex_unlock(&sp->mutex);
+238 core.c:device_del | subsys_put(sp);
+239 core.c:device_del | device_remove_file(dev, &dev_attr_uevent);
+240 core.c:device_del | device_remove_attrs(dev);
+241 core.c:device_del | bus_remove_device(dev);
+242 core.c:device_del | device_pm_remove(dev);
+243 core.c:device_del | driver_deferred_probe_del(dev);
+244 core.c:device_del | device_platform_notify_remove(dev);
+245 core.c:device_del | device_links_purge(dev);
+246 core.c:device_del | devres_release_all(dev);
+247 core.c:device_del | bus_notify(dev, BUS_NOTIFY_REMOVED_DEVICE);
+248 core.c:device_del | kobject_uevent(&dev->kobj, KOBJ_REMOVE);
+249 core.c:device_del | glue_dir = get_glue_dir(dev);
+250 core.c:device_del | kobject_del(&dev->kobj);
+251 core.c:device_del | cleanup_glue_dir(dev, glue_dir);
+252 core.c:device_del | memalloc_noio_restore(noio_flag);
+253 core.c:device_del | put_device(parent);
+254 core.c:device_shutdown | wait_for_device_probe();
+255 core.c:device_shutdown | device_block_probing();
+256 core.c:device_shutdown | cpufreq_suspend();
+257 core.c:device_shutdown | spin_lock(&devices_kset->list_lock);
+258 core.c:device_shutdown | if (parent)
+259 core.c:device_shutdown | device_lock(dev);
+260 core.c:device_shutdown | pm_runtime_get_noresume(dev);
+261 core.c:device_shutdown | pm_runtime_barrier(dev);
+262 core.c:device_shutdown | if (dev->class && dev->class->shutdown_pre) {
+263 core.c:device_shutdown | if (initcall_debug)
+264 core.c:device_shutdown | dev->class->shutdown_pre(dev);
+265 core.c:device_shutdown | if (dev->bus && dev->bus->shutdown) {
+266 core.c:device_shutdown | if (initcall_debug)
+267 core.c:device_shutdown | dev->bus->shutdown(dev);
+268 core.c:device_shutdown | if (initcall_debug)
+269 core.c:device_shutdown | dev->driver->shutdown(dev);
+270 core.c:device_shutdown | device_unlock(dev);
+271 core.c:device_shutdown | if (parent)
+272 core.c:device_shutdown | put_device(dev);
+273 core.c:device_shutdown | put_device(parent);
+274 core.c:device_shutdown | spin_lock(&devices_kset->list_lock);
+275 reboot.c:kernel_shutdown_prepare | blocking_notifier_call_chain(&reboot_notifier_list,
+276 reboot.c:kernel_shutdown_prepare | system_state = state;
+277 reboot.c:kernel_shutdown_prepare | usermodehelper_disable();
+278 reboot.c:kernel_shutdown_prepare | device_shutdown();

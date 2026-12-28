@@ -1,0 +1,77 @@
+From 81fd36a82e4297bbdafe1b2ed69529a46a1554de Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Paris=20S=C3=B6zbilir?= <paris.oss@icloud.com>
+Date: Mon, 28 Dec 2026 11:02:36 +0300
+Subject: [PATCH] mmc: core: Don't shut down a card that is being removed
+
+When a host is removed during device_shutdown(), for example because it is
+unplugged, device_del() drops the device lock of the card before it takes
+the card off the list that device_shutdown() walks. device_shutdown() can
+then still pick the card and call mmc_bus_shutdown(), while the other task
+goes on to clear host->card and host->bus_ops. mmc_bus_shutdown() or the
+->shutdown() callback of the bus then dereferences a NULL pointer.
+
+Mark the card under its device lock before calling device_del(), and let
+mmc_bus_shutdown(), which runs with the same lock held, skip a marked
+card. The removal takes care of such a card. If mmc_bus_shutdown() gets
+the lock first, the removal waits until it is done.
+
+Use a separate field for the mark. card->state is also changed under the
+host claim, without the device lock, so updates could get lost there.
+
+Tested in QEMU only. No failure was seen without changes to the timing.
+With shutdown held at one statement after another while the host was
+unplugged, 2 of 65 shutdowns oopsed before and 0 of 154 with this series.
+
+Claude Code (Claude Opus 5.6) was used to analyse the problem and to
+write the patch, the tests and this changelog.
+
+Fixes: 6b086bde7124 ("mmc: core: Extend shutdown sequence to handle bus operations")
+Reported-by: Bart Van Assche <bvanassche@acm.org>
+Closes: https://lore.kernel.org/r/66213853-5959-4a5d-bb34-1646381f58b7@acm.org
+---
+ drivers/mmc/core/bus.c   | 9 +++++++++
+ include/linux/mmc/card.h | 1 +
+ 2 files changed, 10 insertions(+)
+
+diff --git a/drivers/mmc/core/bus.c b/drivers/mmc/core/bus.c
+index cc2bea658..6a7252ee3 100644
+--- a/drivers/mmc/core/bus.c
++++ b/drivers/mmc/core/bus.c
+@@ -147,6 +147,10 @@ static void mmc_bus_shutdown(struct device *dev)
+ 	struct mmc_host *host = card->host;
+ 	int ret;
+ 
++	/* mmc_remove_card() got here first, the host may drop the card anytime */
++	if (card->removing)
++		return;
++
+ 	if (dev->driver && drv->shutdown)
+ 		drv->shutdown(card);
+ 
+@@ -417,6 +421,11 @@ void mmc_remove_card(struct mmc_card *card)
+ 			pr_info("%s: card %04x removed\n",
+ 				mmc_hostname(card->host), card->rca);
+ 		}
++
++		/* Keep mmc_bus_shutdown() away from a card that is going away */
++		device_lock(&card->dev);
++		card->removing = true;
++		device_unlock(&card->dev);
+ 		device_del(&card->dev);
+ 	}
+ 	of_node_put(card->dev.of_node);
+diff --git a/include/linux/mmc/card.h b/include/linux/mmc/card.h
+index aa69a99bf..8c9822ff5 100644
+--- a/include/linux/mmc/card.h
++++ b/include/linux/mmc/card.h
+@@ -334,6 +334,7 @@ struct mmc_card {
+ 
+ 	bool			written_flag;	/* Indicates eMMC has been written since power on */
+ 	bool			reenable_cmdq;	/* Re-enable Command Queue */
++	bool			removing;	/* Being removed, protected by the device lock */
+ 
+ 	unsigned int		erase_size;	/* erase size in sectors */
+  	unsigned int		erase_shift;	/* if erase unit is power 2 */
+-- 
+2.98.0
+

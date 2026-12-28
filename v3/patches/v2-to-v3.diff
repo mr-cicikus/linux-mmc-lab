@@ -1,0 +1,127 @@
+diff --git a/drivers/mmc/core/bus.c b/drivers/mmc/core/bus.c
+index e4fa8e693..6a7252ee3 100644
+--- a/drivers/mmc/core/bus.c
++++ b/drivers/mmc/core/bus.c
+@@ -148,7 +148,7 @@ static void mmc_bus_shutdown(struct device *dev)
+ 	int ret;
+ 
+ 	/* mmc_remove_card() got here first, the host may drop the card anytime */
+-	if (!mmc_card_present(card))
++	if (card->removing)
+ 		return;
+ 
+ 	if (dev->driver && drv->shutdown)
+@@ -424,7 +424,7 @@ void mmc_remove_card(struct mmc_card *card)
+ 
+ 		/* Keep mmc_bus_shutdown() away from a card that is going away */
+ 		device_lock(&card->dev);
+-		mmc_card_clr_present(card);
++		card->removing = true;
+ 		device_unlock(&card->dev);
+ 		device_del(&card->dev);
+ 	}
+diff --git a/drivers/mmc/core/card.h b/drivers/mmc/core/card.h
+index 5b3ac390a..dc99242a0 100644
+--- a/drivers/mmc/core/card.h
++++ b/drivers/mmc/core/card.h
+@@ -34,7 +34,6 @@
+ #define mmc_card_ult_capacity(c) ((c)->state & MMC_CARD_SDUC)
+ 
+ #define mmc_card_set_present(c)	((c)->state |= MMC_STATE_PRESENT)
+-#define mmc_card_clr_present(c)	((c)->state &= ~MMC_STATE_PRESENT)
+ #define mmc_card_set_readonly(c) ((c)->state |= MMC_STATE_READONLY)
+ #define mmc_card_set_blockaddr(c) ((c)->state |= MMC_STATE_BLOCKADDR)
+ #define mmc_card_set_ext_capacity(c) ((c)->state |= MMC_CARD_SDXC)
+diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+index c9fe13350..fe2a0165d 100644
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -2268,13 +2268,24 @@ int mmc_card_alternative_gpt_sector(struct mmc_card *card, sector_t *gpt_sector)
+ }
+ EXPORT_SYMBOL(mmc_card_alternative_gpt_sector);
+ 
++/*
++ * Serializes starting and stopping card detection, for all hosts. Protects
++ * mmc_shutting_down and host->rescan_disable.
++ */
++static DEFINE_MUTEX(mmc_detect_lock);
++static bool mmc_shutting_down;
++
+ void mmc_rescan(struct work_struct *work)
+ {
+ 	struct mmc_host *host =
+ 		container_of(work, struct mmc_host, detect.work);
++	bool disabled;
+ 	int i;
+ 
+-	if (host->rescan_disable)
++	mutex_lock(&mmc_detect_lock);
++	disabled = host->rescan_disable;
++	mutex_unlock(&mmc_detect_lock);
++	if (disabled)
+ 		return;
+ 
+ 	/* If there is a non-removable card registered, only scan once */
+@@ -2355,11 +2366,6 @@ void mmc_rescan(struct work_struct *work)
+ 		mmc_schedule_delayed_work(&host->detect, HZ);
+ }
+ 
+-/* Serializes starting and stopping card detection, for all hosts */
+-static DEFINE_MUTEX(mmc_detect_lock);
+-static bool mmc_shutting_down;
+-
+-/* From now on, mmc_start_host() leaves card detection disabled */
+ void mmc_block_host_start(void)
+ {
+ 	mutex_lock(&mmc_detect_lock);
+@@ -2374,22 +2380,30 @@ void mmc_start_host(struct mmc_host *host)
+ 
+ 	host->f_init = max(min(freqs[0], host->f_max), host->f_min);
+ 
+-	mutex_lock(&mmc_detect_lock);
+-	if (mmc_shutting_down) {
+-		mutex_unlock(&mmc_detect_lock);
+-		return;
+-	}
+-	host->rescan_disable = 0;
+-	mutex_unlock(&mmc_detect_lock);
+-
+ 	if (power_up) {
+ 		mmc_claim_host(host);
+ 		mmc_power_up(host, host->ocr_avail);
+ 		mmc_release_host(host);
+ 	}
+ 
++	/*
++	 * The reboot notifier may run at any time. Hence enable card detection
++	 * in one step, for __mmc_stop_host() to undo, or leave it disabled.
++	 */
++	mutex_lock(&mmc_detect_lock);
++	if (mmc_shutting_down) {
++		mutex_unlock(&mmc_detect_lock);
++		if (power_up) {
++			mmc_claim_host(host);
++			mmc_power_off(host);
++			mmc_release_host(host);
++		}
++		return;
++	}
++	host->rescan_disable = 0;
+ 	mmc_gpiod_request_cd_irq(host);
+ 	_mmc_detect_change(host, 0, false);
++	mutex_unlock(&mmc_detect_lock);
+ }
+ 
+ void __mmc_stop_host(struct mmc_host *host)
+diff --git a/include/linux/mmc/card.h b/include/linux/mmc/card.h
+index aa69a99bf..8c9822ff5 100644
+--- a/include/linux/mmc/card.h
++++ b/include/linux/mmc/card.h
+@@ -334,6 +334,7 @@ struct mmc_card {
+ 
+ 	bool			written_flag;	/* Indicates eMMC has been written since power on */
+ 	bool			reenable_cmdq;	/* Re-enable Command Queue */
++	bool			removing;	/* Being removed, protected by the device lock */
+ 
+ 	unsigned int		erase_size;	/* erase size in sectors */
+  	unsigned int		erase_shift;	/* if erase unit is power 2 */
