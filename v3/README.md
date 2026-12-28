@@ -3,18 +3,19 @@
 This folder is meant to be read on its own, by a person or by another AI. It explains the bug, what the code is meant to do,
 why it is written this way, how it was tested, and what we are least sure about. **Please try to prove it wrong.**
 
-Status: **proposal, not sent to linux-mmc yet.** The code is complete. The last two test campaigns are still running, see [RESULTS.md](RESULTS.md); their tables are partial. Everything was tested in QEMU only. Claude Code (Claude Opus 5.6) wrote the
-patches, tests and these notes, under my direction.
+Status: **proposal, not sent to linux-mmc yet.** The code and all planned tests are complete. Everything was tested in QEMU only. Claude Code (Claude Opus 5.6) wrote the
+patches, tests and these notes, under my direction. GPT Astra reviewed an earlier state of this branch; [what it found](#first-outside-review-gpt-astra) led to patch 1 and other changes.
 
 | File | What it is |
 |---|---|
-| [patches/v3-1of2.patch](patches/v3-1of2.patch), [patches/v3-2of2.patch](patches/v3-2of2.patch) | the two patches with their messages |
+| [1of3](patches/v3-1of3.patch), [2of3](patches/v3-2of3.patch), [3of3](patches/v3-3of3.patch) | the three patches with their messages |
+| [patches/two-patch-v3-to-v3.diff](patches/two-patch-v3-to-v3.diff) | only what changed since the state GPT Astra reviewed |
 | [patches/v2-to-v3.diff](patches/v2-to-v3.diff) | only what changed since version 2 |
 | [RESULTS.md](RESULTS.md) | all result tables, generated from the result files |
 | [TOOLS.md](TOOLS.md) | how the tests work and how to run them |
 | [results/](results) | one line per VM (`*.jsonl`) and all console logs |
 
-Base: 7cc687aec (`next` branch of Ulf Hansson's `mmc.git`). Affected files: `drivers/mmc/core/{core,host,bus}.c`, `core.h`, `include/linux/mmc/card.h`.
+Base: 7cc687aec (`next` branch of Ulf Hansson's `mmc.git`). Affected files: `drivers/mmc/core/{core,host,bus,mmc,regulator}.c`, `core.h`, `include/linux/mmc/card.h`.
 
 ## The bugs
 
@@ -33,16 +34,29 @@ If shutdown comes a little later, there is no deadlock, but `host->bus_ops` is a
 **2. Crash when a whole reader is unplugged during shutdown** (since 6b086bde7124). `device_del()` drops the card's device lock
 before the card leaves the list that `device_shutdown()` walks. Shutdown can still pick the card while its host is being torn down.
 
+**3. Deadlock between undervoltage and card removal** (since 3202d6ed9368, no shutdown needed). Patch 1.
+
+```
+kworker: mmc_rescan()                       kworker: mmc_undervoltage_workfn()
+  mmc_detect(): the card is gone              __mmc_stop_host()
+  mmc_remove_card()                             cancel_delayed_work_sync()  waits for mmc_rescan()
+    cancel_work_sync()  waits for the undervoltage work
+```
+
+It needs an eMMC with power-off notification on a host that treats it as removable, and a regulator that reports undervoltage. We don't know how common that is.
+
 ## What the code is meant to guarantee
 
 | # | Guarantee | Where |
 |---|---|---|
 | G1 | When the reboot notifier has returned, no `mmc_rescan()` is running past its first check, and none can get past it later | `mmc_host_reboot_notify()`, `__mmc_stop_host()`, `mmc_rescan()` |
 | G2 | Card detection is enabled completely (flag, interrupt, first scan) or not at all, as seen by `__mmc_stop_host()` | `mmc_start_host()` |
-| G3 | A host that is added during or after the notifier never starts card detection, and its slot is powered off again | `mmc_start_host()` |
+| G3 | A host that is added during or after the notifier never starts card detection. Its slot is not powered up, or powered off again if the notifier ran during power up | `mmc_start_host()` |
 | G4 | `mmc_bus_shutdown()` never touches the host of a card once `mmc_remove_card()` has marked it | `card->removing` |
 | G5 | A card that is not being removed is always shut down, also if it was only just added | `card->removing`, not `MMC_STATE_PRESENT` |
-| G6 | The detect work is not pending when `__mmc_stop_host()` returns | `cancel_delayed_work_sync()` on every call |
+| G6 | Every call to `__mmc_stop_host()` waits for a running scan. A host driver may queue another one later (`dw_mmc`, `mtk-sd` and `tmio` do, from their own interrupt), which returns without touching the card. Drivers must stop their interrupt before they free the host, as today | `cancel_delayed_work_sync()` on every call |
+| G7 | Card detection never waits for the undervoltage work. The undervoltage work always waits for a running scan before it looks at the card | `mmc_regulator_unregister_undervoltage_notifier()`, `__mmc_stop_host()` |
+| G8 | The undervoltage work is finished before the card or host is freed by a host removal | `mmc_stop_host()`, `mmc_remove()` |
 
 G1 to G3 only hold if the reboot notifier runs. If another notifier fails and ends the chain first, the old calls in
 `mmc_bus_shutdown()` and `mmc_host_classdev_shutdown()` still work as they do today, including the old deadlock.
@@ -64,8 +78,9 @@ G1 to G3 only hold if the reboot notifier runs. If another notifier fails and en
 | Why a reboot notifier? | It runs before `device_shutdown()` takes any device lock, so waiting for a scan is safe there. |
 | Why priority -1? | The scan may wait for firmware from user space. The firmware loader's notifier (priority 0) cancels that. Ours must come after it. |
 | Why keep the old `__mmc_stop_host()` calls? | Fallback if our notifier is never reached. |
-| Why check the flag after `mmc_power_up()`, not before? | Power up sleeps for about 20 ms. One check after it, under the same lock as the three steps, leaves no gap. The cost is that a late host is powered up and down once. |
-| Why not two checks, as Bart suggested? | One is enough once `rescan_disable = 0` moves into the same locked section. Until then it keeps its initial value 1. |
+| Why check the flag twice in `mmc_start_host()`? | As Bart suggested. The first check avoids powering up a slot for nothing, the second closes the race, as power up sleeps for about 20 ms. |
+| Why may `mmc_remove_card()` skip waiting for the undervoltage work? | From a scan: the work waits for the scan first, and then sees no card or a new one. From a host removal: `mmc_remove()` holds a reference to the card and waits right after. |
+| Why two waits, in `mmc_stop_host()` and `mmc_remove()`? | The first covers an event that came before the card went away. An eMMC that is still there can report another event until its notifier is unregistered, which the second covers. |
 | Can moving `rescan_disable = 0` lose a scan? | We think not: a scan that runs too early does nothing, and `mmc_start_host()` always queues one after clearing the flag. If one is still pending with a delay, it runs after the flag was cleared. |
 | Why a new field, not a bit in `card->state`? | `card->state` is changed without a common lock, so updates can get lost. |
 
@@ -82,8 +97,21 @@ and [Sashiko AI](https://sashiko.dev/#/patchset/20261227210328.774104-1-paris.os
 | A card that was only just added is not shut down (needs a failing notifier) | yes, 10 of 10 with a stop at that place | fixed (G5) |
 | Only Sashiko: `mmc_spi` requests the interrupt itself after `mmc_add_host()`, so it stays on for a late host | yes, also in version 3 alone | gone with the separate [card-detect patch](https://lore.kernel.org/linux-mmc/20261227155922.353107-1-paris.oss@icloud.com/). `mmc_spi` is the only such driver |
 
-We disagree on one detail: Bart names `mmc_handle_undervoltage()` as a second writer of `card->state`. `mmc_remove_card()` unregisters
-that notifier and cancels its work before it marks the card, so these two should not overlap. The point holds without it.
+On `mmc_handle_undervoltage()` as a second writer of `card->state`, which Bart named: `card->removing` is a separate field, so it can't be affected.
+
+## First outside review (GPT Astra)
+
+It reviewed commit f402184 of this branch, which had two patches. We checked each point before changing anything.
+
+| Finding | Checked how | Result |
+|---|---|---|
+| Scan and undervoltage work can wait for each other | Reproduced: 3 of 3 with a forced order. Without any pause 18 of 60 VMs of the **original** kernel hung. lockdep names the same cycle | **real**, older than this series, and version 2 and the two-patch version 3 have it too. Fixed by patch 1 |
+| G6 claimed too much | read the drivers | right, reworded. No code change |
+| A scan that registers a reboot notifier would deadlock with ours | searched `drivers/mmc`, `drivers/bluetooth`, `drivers/net/wireless` for direct calls | no case found, also not by the reviewer. A driver outside the tree could do it |
+| 69 SPI timing tests had no card removal | counted | right. In the complete campaign it is 523 of 2,160. Now counted separately |
+| 7 statement stops never ejected the card, as the marker was broken up on the console | counted | right. All stops were repeated on the final series, with a marker that can't be broken up and with QEMU confirming each eject |
+| "ok" was decided by the power-off message | - | right. In the undervoltage tests "ok" means that the VM switched itself off. In the others it still means the message |
+| Only one flag check, unlike Bart's suggestion | read Bart's mail | right. The first check is back |
 
 ## Where we would look first
 
@@ -91,10 +119,12 @@ that notifier and cancels its work before it marks the card, so these two should
 2. Is there a way to reach `mmc_bus_shutdown()` or the bus `->shutdown()` callbacks with `host->bus_ops` or `host->card` NULL that `removing` does not cover?
 3. Does any host driver rely on scans while `mmc_start_host()` is still powering up?
 4. Can the notifier now wait for a long time in some `mmc_rescan()` that does not involve firmware?
-5. Patch 1 asks for a backport to `stable`. Is it small and safe enough for that?
+5. Patches 1 and 2 ask for a backport to `stable`. Are they small and safe enough for that?
 6. Is the fallback worth keeping, given that it can still deadlock?
+
+7. Can the undervoltage work still meet a card or host that is being freed, on any path that G7 and G8 miss?
 
 ## Not tested
 
-Real hardware, SDIO (as in Michael Wu's report), UHS-II, undervoltage events, other architectures. QEMU emulates RISC-V on an x86 PC,
+Real hardware, SDIO (as in Michael Wu's report), UHS-II, a real regulator, an eMMC that really has power-off notification (the test kernel only assumes it), other architectures. QEMU emulates RISC-V on an x86 PC,
 so reordering that only weakly ordered CPUs do is not covered. KCSAN was not run: this kernel does not support it on RISC-V.

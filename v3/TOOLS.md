@@ -64,3 +64,13 @@ cd lab && ./setup.sh && v3/setup.sh
 ./cap.sh python3 -I v3/pointrun.py reach && ./cap.sh python3 -I v3/pointrun.py run
 python3 -I v3/mktables.py
 ```
+
+## Undervoltage tests (`lab/v3/uv/`)
+
+- `uvpatch.py` adds `uvlab.c` to any version of the code: a fixed regulator as VMMC of the PCI reader, and an event sent with
+  `regulator_notifier_call_chain()`, so the normal notifier and work run. QEMU's eMMC is too old for power-off notification, so the flag is set by hand.
+- `init.c` modes: 1 to 3 force an order of events with pauses, 4 unplugs the reader during the undervoltage work, 5 has no pauses.
+- `run.py` ejects through QMP and checks that the card is gone. "ok" means that QEMU exited by itself after `reboot: Power down`.
+- `run-pt.py` and `init-pt.c` are the statement stops with a marker written to `/dev/kmsg` in one piece, and with a confirmed eject.
+- `build.sh <"" | kasan | lock> <tag:commit>` builds, `go*.sh`, `final-*.sh` are the campaigns, `mkfinal.py` prints the tables.
+- The paths at the top of these scripts are those of my lab (`L`, `W`). Adjust them.

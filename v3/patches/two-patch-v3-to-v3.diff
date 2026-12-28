@@ -1,0 +1,77 @@
+diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+index fe2a0165d..71d378487 100644
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -2377,9 +2377,17 @@ void mmc_start_host(struct mmc_host *host)
+ {
+ 	bool power_up = !(host->caps2 &
+ 			 (MMC_CAP2_NO_PRESCAN_POWERUP | MMC_CAP2_SD_UHS2));
++	bool shutting_down;
+ 
+ 	host->f_init = max(min(freqs[0], host->f_max), host->f_min);
+ 
++	/* Don't power up a slot that would not be used anymore */
++	mutex_lock(&mmc_detect_lock);
++	shutting_down = mmc_shutting_down;
++	mutex_unlock(&mmc_detect_lock);
++	if (shutting_down)
++		return;
++
+ 	if (power_up) {
+ 		mmc_claim_host(host);
+ 		mmc_power_up(host, host->ocr_avail);
+@@ -2418,16 +2426,14 @@ void __mmc_stop_host(struct mmc_host *host)
+ 	}
+ 	mutex_unlock(&mmc_detect_lock);
+ 
+-	/*
+-	 * Host drivers may still queue the work, which then does nothing. Hence
+-	 * cancel it on every call, as the host may be about to be freed.
+-	 */
++	/* The caller may use the card, so wait even if already disabled */
+ 	cancel_delayed_work_sync(&host->detect);
+ }
+ 
+ void mmc_stop_host(struct mmc_host *host)
+ {
+ 	__mmc_stop_host(host);
++	cancel_work_sync(&host->supply.uv_work);
+ 
+ 	/* clear pm flags now and let card drivers set them as needed */
+ 	host->pm_flags = 0;
+diff --git a/drivers/mmc/core/mmc.c b/drivers/mmc/core/mmc.c
+index 829947374..eefe7c75d 100644
+--- a/drivers/mmc/core/mmc.c
++++ b/drivers/mmc/core/mmc.c
+@@ -2194,6 +2194,9 @@ static void mmc_remove(struct mmc_host *host)
+ 	get_device(&host->card->dev);
+ 	mmc_remove_card(host->card);
+ 
++	/* No new undervoltage event can arrive, let the last one finish */
++	cancel_work_sync(&host->supply.uv_work);
++
+ 	_mmc_suspend(host, MMC_POWEROFF_UNBIND);
+ 
+ 	put_device(&host->card->dev);
+diff --git a/drivers/mmc/core/regulator.c b/drivers/mmc/core/regulator.c
+index d9f763e3c..37f8087cc 100644
+--- a/drivers/mmc/core/regulator.c
++++ b/drivers/mmc/core/regulator.c
+@@ -329,6 +329,9 @@ void mmc_regulator_register_undervoltage_notifier(struct mmc_host *host)
+  * mmc_regulator_unregister_undervoltage_notifier - Unregister undervoltage
+  *						    notifier
+  * @host: MMC host
++ *
++ * This does not wait for the undervoltage work, which itself waits for card
++ * detection, as card detection may be what is removing the card.
+  */
+ void mmc_regulator_unregister_undervoltage_notifier(struct mmc_host *host)
+ {
+@@ -336,7 +339,6 @@ void mmc_regulator_unregister_undervoltage_notifier(struct mmc_host *host)
+ 		return;
+ 
+ 	regulator_unregister_notifier(host->supply.vmmc, &host->supply.vmmc_nb);
+-	cancel_work_sync(&host->supply.uv_work);
+ }
+ 
+ /**

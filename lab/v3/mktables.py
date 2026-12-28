@@ -21,7 +21,7 @@ for (t, c, v), q in sorted(G.items()):
     if steps: n += steps + late; bad += (', ' if bad else '') + f'{late} came after the removal'
     cov = [re.search(r'median step=(\d+) ns, 99% step=(\d+) ns, largest hole=(\d+)', x) for x in s]; cov = [list(map(int, m.groups())) for m in cov if m]
     print(f"| {t} | {c}, {v} | {res(CC(r['res'] for r in q))} | {n:,} | {bad} | " + (f'median step {max(x[0] for x in cov)} ns, largest hole {max(x[2] for x in cov):,} ns' if cov else '') + ' |')
-N = {v: {int(l.split()[0]): l.split(' ', 1)[1].strip() for l in open(f'v3/points-r{v}.txt')} for v in '023'}
+N = {v: {int(l.split()[0]): l.split(' ', 1)[1].strip() for l in open(f'v3/points-r{v}{"-2patch" if v == "3" else ""}.txt')} for v in '023'}
 SC = {'1': 'card pulled, then shutdown', '2': 'shutdown, then card pulled', '3': 'shutdown, then reader unplugged', '4': 'reader unplugged, then shutdown', '5': 'reader added, then shutdown', '6': 'reader added, card pulled, then shutdown'}
 R = load('v3point'); C = DD(CC); B = DD(set); H = DD(set)
 for r in R:
@@ -48,7 +48,7 @@ for r in R: G[(M[r['dt']], ver(r['img']))].append(r)
 print("""
 ### One real shutdown per VM, started at a chosen time after the card scan began
 
-"Gap" is measured in the kernel: from the start of the scan that finds the card gone to the start of the reboot notifiers.
+"Gap" is measured in the kernel: from the start of the first scan after the eject to the start of the reboot notifiers. On SPI that scan often still finds the card, see the line below the table.
 
 | Setup | Kernel | VMs | Result | Gap under 12 ms: VMs, median spacing | 12 to 60 ms: VMs, median spacing |
 |---|---|---|---|---|---|""")
@@ -58,7 +58,7 @@ for (m, v), q in sorted(G.items()):
 ph = CC()
 for r in R:
     t = r.get('t')
-    if t and t[0] and r['img'].endswith('r3'): ph['before the removal began' if t[1] is None or t[1] > 0 else 'while the card was being removed' if t[2] is None or t[2] > 0 else 'after the card was gone'] += 1
+    if t and t[0] and r['img'].endswith('r3'): ph['in a scan that never removed the card (weaker test, SPI only)' if t[1] is None else 'before the removal began' if t[1] > 0 else 'while the card was being removed' if t[2] is None or t[2] > 0 else 'after the card was gone'] += 1
 print('\nWhere the shutdown started in version 3: ' + ', '.join(f'{v:,} {k}' for k, v in ph.items()))
 q = load('v3sweepold'); print(f'\nAn earlier sweep with a fixed delay from user space was stopped after {len(q)} VMs, because it mostly missed the window: {res(CC(r["res"] for r in q))}.')
 R = load('v3cut'); C = DD(CC)

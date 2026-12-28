@@ -1,0 +1,125 @@
+From ab12f499ae34c7c0bb84153fd94b62843914ab8f Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Paris=20S=C3=B6zbilir?= <paris.oss@icloud.com>
+Date: Mon, 28 Dec 2026 11:46:23 +0300
+Subject: [PATCH] mmc: core: Fix deadlock between undervoltage handling and
+ card removal
+
+mmc_handle_undervoltage() waits for a running mmc_rescan(). If that
+mmc_rescan() has just found that the card is gone, mmc_remove_card() waits
+for the undervoltage work in turn, and both wait forever:
+
+  kworker (detect)                  kworker (undervoltage)
+  mmc_rescan()
+    mmc_detect()
+                                    mmc_undervoltage_workfn()
+                                      __mmc_stop_host()
+                                        cancel_delayed_work_sync()
+                                          waits for mmc_rescan()
+      mmc_remove_card()
+        cancel_work_sync()
+          waits for the undervoltage work
+
+This needs an eMMC with power-off notification on a host that treats it as
+removable, and a regulator that reports undervoltage.
+
+Don't wait for the undervoltage work in mmc_remove_card(). It is not needed
+when card detection removes the card, as the undervoltage work waits for
+that to finish before it looks at the card. When the host is removed, wait
+in mmc_stop_host(), and in mmc_remove() once the notifier is unregistered
+and before the card is freed.
+
+This relies on the undervoltage work always waiting for mmc_rescan().
+__mmc_stop_host() did not wait if card detection was already disabled, for
+example by a shutdown that is itself still waiting. Hence always wait.
+
+Tested in QEMU only, on sdhci-pci with an emulated regulator. QEMU's eMMC
+has no power-off notification, so the kernel was changed to assume it.
+With the event sent up to 6 ms after the start of the mmc_rescan() that
+finds the card gone, 18 of 60 VMs hung before and 0 of 60 with this
+series.
+
+The problem was found in a review by GPT Astra. Claude Code (Claude Opus
+5.6) was used to reproduce it and to write the patch, the tests and this
+changelog.
+
+Fixes: 3202d6ed9368 ("mmc: core: Add infrastructure for undervoltage handling")
+Cc: stable@vger.kernel.org
+---
+ drivers/mmc/core/core.c      | 15 ++++++++-------
+ drivers/mmc/core/mmc.c       |  3 +++
+ drivers/mmc/core/regulator.c |  4 +++-
+ 3 files changed, 14 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+index 9b1de79fe..eaa9df45e 100644
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -2375,21 +2375,22 @@ void mmc_start_host(struct mmc_host *host)
+ 
+ void __mmc_stop_host(struct mmc_host *host)
+ {
+-	if (host->rescan_disable)
+-		return;
+-
+-	if (host->slot.cd_irq >= 0) {
+-		mmc_gpio_set_cd_wake(host, false);
+-		disable_irq(host->slot.cd_irq);
++	if (!host->rescan_disable) {
++		if (host->slot.cd_irq >= 0) {
++			mmc_gpio_set_cd_wake(host, false);
++			disable_irq(host->slot.cd_irq);
++		}
++		host->rescan_disable = 1;
+ 	}
+ 
+-	host->rescan_disable = 1;
++	/* The caller may use the card, so wait even if already disabled */
+ 	cancel_delayed_work_sync(&host->detect);
+ }
+ 
+ void mmc_stop_host(struct mmc_host *host)
+ {
+ 	__mmc_stop_host(host);
++	cancel_work_sync(&host->supply.uv_work);
+ 
+ 	/* clear pm flags now and let card drivers set them as needed */
+ 	host->pm_flags = 0;
+diff --git a/drivers/mmc/core/mmc.c b/drivers/mmc/core/mmc.c
+index 829947374..eefe7c75d 100644
+--- a/drivers/mmc/core/mmc.c
++++ b/drivers/mmc/core/mmc.c
+@@ -2194,6 +2194,9 @@ static void mmc_remove(struct mmc_host *host)
+ 	get_device(&host->card->dev);
+ 	mmc_remove_card(host->card);
+ 
++	/* No new undervoltage event can arrive, let the last one finish */
++	cancel_work_sync(&host->supply.uv_work);
++
+ 	_mmc_suspend(host, MMC_POWEROFF_UNBIND);
+ 
+ 	put_device(&host->card->dev);
+diff --git a/drivers/mmc/core/regulator.c b/drivers/mmc/core/regulator.c
+index d9f763e3c..37f8087cc 100644
+--- a/drivers/mmc/core/regulator.c
++++ b/drivers/mmc/core/regulator.c
+@@ -329,6 +329,9 @@ void mmc_regulator_register_undervoltage_notifier(struct mmc_host *host)
+  * mmc_regulator_unregister_undervoltage_notifier - Unregister undervoltage
+  *						    notifier
+  * @host: MMC host
++ *
++ * This does not wait for the undervoltage work, which itself waits for card
++ * detection, as card detection may be what is removing the card.
+  */
+ void mmc_regulator_unregister_undervoltage_notifier(struct mmc_host *host)
+ {
+@@ -336,7 +339,6 @@ void mmc_regulator_unregister_undervoltage_notifier(struct mmc_host *host)
+ 		return;
+ 
+ 	regulator_unregister_notifier(host->supply.vmmc, &host->supply.vmmc_nb);
+-	cancel_work_sync(&host->supply.uv_work);
+ }
+ 
+ /**
+-- 
+2.98.0
+

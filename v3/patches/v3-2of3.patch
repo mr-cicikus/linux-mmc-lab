@@ -1,6 +1,6 @@
-From c41d8edbccd08e75f54ddca30b14a65de79f5dbd Mon Sep 17 00:00:00 2001
+From 394eaa701324ffb70475a1ec26fba7d4625fb26d Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Paris=20S=C3=B6zbilir?= <paris.oss@icloud.com>
-Date: Mon, 28 Dec 2026 11:02:36 +0300
+Date: Mon, 28 Dec 2026 12:05:55 +0300
 Subject: [PATCH] mmc: core: Stop card detection before devices are shut down
 
 mmc_bus_shutdown() waits for a running mmc_rescan() while the driver core
@@ -30,9 +30,10 @@ can finish.
 A host may still be added while the notifier runs or after it, as
 device_shutdown() only then waits for asynchronous probing. Hence also
 set a flag that keeps mmc_start_host() from enabling card detection. Let
-mmc_start_host() check it and enable card detection under one lock, after
-the slowest part, mmc_power_up(). __mmc_stop_host() then either undoes all
-of it, or runs first and none of it happens.
+mmc_start_host() check it before mmc_power_up(), which would be pointless
+during shutdown, and again after it, as mmc_power_up() sleeps. The second
+check and enabling card detection share one lock. __mmc_stop_host() then
+either undoes all of it, or runs first and none of it happens.
 
 The notifier waits for a running mmc_rescan(), which may be probing a card
 driver that waits for firmware from user space. Give it a low priority, so
@@ -44,10 +45,9 @@ one of a watchdog that can't be stopped. The deadlock is then still
 possible, as it is today.
 
 Some host drivers may still queue the detect work from their own card
-detect interrupt. mmc_rescan() then returns without doing anything, but
-the work must not be pending when the host is freed, so let
-__mmc_stop_host() cancel it on every call. The lock also protects it
-against mmc_handle_undervoltage(), which can now run at the same time.
+detect interrupt. mmc_rescan() then returns without doing anything. The
+lock also protects __mmc_stop_host() against mmc_handle_undervoltage(),
+which can now call it at the same time.
 
 Simply not waiting for mmc_rescan() was proposed in [1]. The concern in
 review was that the card could then be powered off while mmc_rescan() is
@@ -57,8 +57,8 @@ that patch, 29 of 108 shutdowns with mmc_spi still oopsed.
 Tested in QEMU only, with mmc_spi and sdhci-pci. The kernel was held at
 one statement after another of the code involved, one VM per statement,
 while the card was removed and the system was powered off. Before, 122 of
-361 such shutdowns hung or oopsed. With this series, 0 of 826 did. SDIO,
-as in the report in [1], was not tested.
+361 such shutdowns hung or oopsed (sdhci-pci only). With this series, 0 of
+834 did (both drivers). SDIO, as in the report in [1], was not tested.
 
 Claude Code (Claude Opus 5.6) was used to analyse the problem and to
 write the patch, the tests and this changelog.
@@ -71,10 +71,10 @@ Suggested-by: Adrian Hunter <adrian.hunter@intel.com>
 Suggested-by: Bart Van Assche <bvanassche@acm.org>
 ---
  drivers/mmc/core/bus.c  |  1 +
- drivers/mmc/core/core.c | 56 ++++++++++++++++++++++++++++++++++-------
+ drivers/mmc/core/core.c | 47 +++++++++++++++++++++++++++++++++++++++--
  drivers/mmc/core/core.h |  1 +
- drivers/mmc/core/host.c | 38 +++++++++++++++++++++++++++-
- 4 files changed, 86 insertions(+), 10 deletions(-)
+ drivers/mmc/core/host.c | 38 ++++++++++++++++++++++++++++++++-
+ 4 files changed, 84 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/mmc/core/bus.c b/drivers/mmc/core/bus.c
 index 92ad39c0c..cc2bea658 100644
@@ -89,7 +89,7 @@ index 92ad39c0c..cc2bea658 100644
  
  	if (host->bus_ops->shutdown) {
 diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
-index 9b1de79fe..fe2a0165d 100644
+index eaa9df45e..71d378487 100644
 --- a/drivers/mmc/core/core.c
 +++ b/drivers/mmc/core/core.c
 @@ -2268,13 +2268,24 @@ int mmc_card_alternative_gpt_sector(struct mmc_card *card, sector_t *gpt_sector)
@@ -118,7 +118,7 @@ index 9b1de79fe..fe2a0165d 100644
  		return;
  
  	/* If there is a non-removable card registered, only scan once */
-@@ -2355,13 +2366,19 @@ void mmc_rescan(struct work_struct *work)
+@@ -2355,13 +2366,27 @@ void mmc_rescan(struct work_struct *work)
  		mmc_schedule_delayed_work(&host->detect, HZ);
  }
  
@@ -133,13 +133,21 @@ index 9b1de79fe..fe2a0165d 100644
  {
  	bool power_up = !(host->caps2 &
  			 (MMC_CAP2_NO_PRESCAN_POWERUP | MMC_CAP2_SD_UHS2));
++	bool shutting_down;
  
  	host->f_init = max(min(freqs[0], host->f_max), host->f_min);
 -	host->rescan_disable = 0;
++
++	/* Don't power up a slot that would not be used anymore */
++	mutex_lock(&mmc_detect_lock);
++	shutting_down = mmc_shutting_down;
++	mutex_unlock(&mmc_detect_lock);
++	if (shutting_down)
++		return;
  
  	if (power_up) {
  		mmc_claim_host(host);
-@@ -2369,21 +2386,42 @@ void mmc_start_host(struct mmc_host *host)
+@@ -2369,12 +2394,29 @@ void mmc_start_host(struct mmc_host *host)
  		mmc_release_host(host);
  	}
  
@@ -165,30 +173,18 @@ index 9b1de79fe..fe2a0165d 100644
  
  void __mmc_stop_host(struct mmc_host *host)
  {
--	if (host->rescan_disable)
--		return;
--
--	if (host->slot.cd_irq >= 0) {
--		mmc_gpio_set_cd_wake(host, false);
--		disable_irq(host->slot.cd_irq);
 +	mutex_lock(&mmc_detect_lock);
-+	if (!host->rescan_disable) {
-+		if (host->slot.cd_irq >= 0) {
-+			mmc_gpio_set_cd_wake(host, false);
-+			disable_irq(host->slot.cd_irq);
-+		}
-+		host->rescan_disable = 1;
+ 	if (!host->rescan_disable) {
+ 		if (host->slot.cd_irq >= 0) {
+ 			mmc_gpio_set_cd_wake(host, false);
+@@ -2382,6 +2424,7 @@ void __mmc_stop_host(struct mmc_host *host)
+ 		}
+ 		host->rescan_disable = 1;
  	}
 +	mutex_unlock(&mmc_detect_lock);
  
--	host->rescan_disable = 1;
-+	/*
-+	 * Host drivers may still queue the work, which then does nothing. Hence
-+	 * cancel it on every call, as the host may be about to be freed.
-+	 */
+ 	/* The caller may use the card, so wait even if already disabled */
  	cancel_delayed_work_sync(&host->detect);
- }
- 
 diff --git a/drivers/mmc/core/core.h b/drivers/mmc/core/core.h
 index d3a2ff00b..b4d5981b4 100644
 --- a/drivers/mmc/core/core.h
